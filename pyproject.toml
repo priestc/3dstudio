@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "studio3d"
+version = "0.1.0"
+description = "3D print station: picks up new revisions from my projects' repos, slices them, prints them on the Bambu Lab H2D and counts the filament"
+requires-python = ">=3.11"
+dependencies = ["flask", "waitress", "paho-mqtt>=2", "numpy"]
+
+[project.scripts]
+3dstudio = "studio3d.cli:main"
+
+[tool.setuptools]
+packages = ["studio3d"]
+
+[tool.setuptools.package-data]
+studio3d = ["static/*"]

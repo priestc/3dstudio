@@ -1,0 +1,277 @@
+"""The web page and its JSON API."""
+import json
+import logging
+import re
+import threading
+import time
+
+from flask import Flask, abort, jsonify, request, send_file
+
+from . import db, projects, slicer
+from .printer import Printer, PrinterError, discover
+
+log = logging.getLogger(__name__)
+app = Flask(__name__)
+printer = Printer()
+send_lock = threading.Lock()
+
+
+class Problem(Exception):
+    pass
+
+
+@app.errorhandler(Problem)
+@app.errorhandler(PrinterError)
+@app.errorhandler(slicer.SliceError)
+@app.errorhandler(ValueError)
+def problem(e):
+    return jsonify(error=str(e)), 400
+
+
+@app.errorhandler(500)
+def crashed(e):
+    return jsonify(error=f"Something broke in 3D Studio: {getattr(e, 'original_exception', None) or e}"), 500
+
+
+@app.before_request
+def same_site():
+    """Other web pages open in the browser must not be able to start a print."""
+    if request.method not in ("GET", "HEAD"):
+        origin = request.headers.get("Origin")
+        if not request.is_json or (origin and origin.split("://", 1)[-1] != request.host):
+            abort(403)
+
+
+def need(table, i):
+    return db.row(f"select * from {table} where id=?", i) or abort(404)
+
+
+def number(v, what, low=0, high=100000):
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        raise Problem(f"{what} must be a number") from None
+    if not low <= v <= high:
+        raise Problem(f"{what} must be between {low:g} and {high:g}")
+    return v
+
+
+@app.get("/")
+def page():
+    r = send_file("static/index.html")
+    r.headers["Cache-Control"] = "no-cache"
+    return r
+
+
+@app.get("/api/state")
+def state():
+    revs = db.rows("select r.*, p.name as project from revisions r join projects p on p.id = r.project_id order by r.found desc, r.id desc limit 60")
+    for r in revs:
+        r["manifest"] = projects.needed(r)
+    jobs = db.rows("select j.*, s.name as spool, s.color from jobs j left join spools s on s.id = j.spool_id where j.state != 'sliced' order by j.id desc limit 40")
+    month = db.row("select coalesce(sum(grams), 0) as g from usage where at > ? and job_id is not null", time.time() - 30 * 86400)["g"]
+    return jsonify(revisions=revs, jobs=jobs, spools=db.spools(), month_g=round(month), printer=printer.status(), presets=slicer.presets(),
+                   projects=db.rows("select * from projects order by name"), settings={"ip": db.setting("ip", ""), "serial": db.setting("serial", ""), "code_set": bool(db.setting("code"))})
+
+
+@app.get("/api/parts/<sha>.stl")
+def part(sha):
+    f = db.BLOBS / f"{sha}.stl"
+    if not re.fullmatch(r"[0-9a-f]{64}", sha) or not f.exists():
+        abort(404)
+    return send_file(f, mimetype="model/stl", max_age=31536000)
+
+
+# ---- projects
+@app.post("/api/projects")
+def add_project():
+    return jsonify(id=projects.install(str(request.json.get("url", ""))))
+
+
+@app.post("/api/projects/check")
+def check_projects():
+    for p in db.rows("select id from projects"):
+        projects.check(p["id"])
+    return jsonify(ok=True)
+
+
+@app.delete("/api/projects/<int:i>")
+def drop_project(i):
+    projects.remove(need("projects", i)["id"])
+    return jsonify(ok=True)
+
+
+# ---- revisions
+@app.post("/api/revisions/<int:i>/state")
+def revision_state(i):
+    r, to = need("revisions", i), request.json.get("state")
+    if to not in ("new", "skipped", "printed"):
+        raise Problem("Unknown state")
+    if r["state"] == "printing":
+        raise Problem("This revision is printing now")
+    if to == "printed":                          # printed some other way: its parts don't need printing again
+        for p in json.loads(r["manifest"])["parts"]:
+            db.run("insert or ignore into have values(?,?,?)", r["project_id"], r["slug"], p["sha"])
+    db.run("update revisions set state=? where id=?", to, i)
+    return jsonify(ok=True)
+
+
+@app.post("/api/revisions/<int:i>/slice")
+def slice_revision(i):
+    r = need("revisions", i)
+    if r["state"] == "printing":
+        raise Problem("This revision is printing now")
+    m, want = json.loads(r["manifest"]), request.json.get("parts") or {}
+    spool = next((s for s in db.spools() if s["id"] == request.json.get("spool")), None)
+    if not spool:
+        raise Problem("Choose a spool")
+    parts = [p | {"count": int(number(want[p["name"]], p["name"], 0, 200))} for p in m["parts"] if p["name"] in want]
+    parts = [p for p in parts if p["count"]]
+    if not parts:
+        raise Problem("Choose at least one part")
+    slot = printer.slot(spool["slot"]) if spool["slot"] else None
+    nozzle = (slot or {}).get("nozzle") or 2
+    old = db.rows("select id from jobs where state='sliced'")            # a plan nobody printed
+    for j in old:
+        (db.JOBS / f"{j['id']}.gcode.3mf").unlink(missing_ok=True)
+        db.run("delete from jobs where id=?", j["id"])
+    title = f"{m['title']} r{r['revision']}"
+    jid = db.run("insert into jobs(revision_id, title, parts, spool_id, slot, state, created) values(?,?,?,?,?,'slicing',?)", i, title, json.dumps(parts), spool["id"], spool["slot"], time.time())
+    try:
+        got = slicer.slice_parts([(db.BLOBS / f"{p['sha']}.stl", p["name"], p["count"]) for p in parts], m["settings"], spool["preset"], spool["color"], nozzle, db.JOBS / f"{jid}.gcode.3mf")
+    except BaseException:
+        db.run("delete from jobs where id=?", jid)
+        raise
+    db.run("update jobs set est_g=?, est_s=?, nozzle=?, state='sliced' where id=?", got["grams"], got["seconds"], nozzle, jid)
+    return jsonify(id=jid, left=spool["left_g"], **got)
+
+
+# ---- jobs
+@app.get("/api/jobs/<int:i>/file")
+def job_file(i):
+    j, f = need("jobs", i), db.JOBS / f"{i}.gcode.3mf"
+    if not f.exists():
+        abort(404)
+    return send_file(f, as_attachment=True, download_name=re.sub(r"[^A-Za-z0-9]+", "_", j["title"]) + ".gcode.3mf")
+
+
+@app.post("/api/jobs/<int:i>/print")
+def print_job(i):
+    if request.json.get("bed_clear") is not True:
+        raise Problem("Check that the bed is empty first")
+    with send_lock:
+        j = need("jobs", i)
+        if j["state"] != "sliced":
+            raise Problem("This print was already sent")
+        printer.ready()
+        spool = need("spools", j["spool_id"])
+        slot = printer.slot(spool["slot"]) if spool["slot"] else None
+        if not slot:
+            raise Problem(f"Set where {spool['name']} is loaded, under Filament")
+        if spool["slot"] != j["slot"]:
+            raise Problem("The spool has moved since this was sliced. Slice it again.")
+        if slot["nozzle"] is None:
+            raise Problem(f"The printer hasn't said which nozzle {slot['name']} feeds")
+        if slot["nozzle"] != j["nozzle"]:
+            raise Problem("This was sliced for the other nozzle. Slice it again.")
+        loaded = slot["material"].upper().split("-")[0].split(" ")[0]
+        if loaded and loaded != spool["material"].upper().split("-")[0].split(" ")[0]:
+            raise Problem(f"The printer has {slot['material']} in {slot['name']}, not {spool['material']}. Fix that on the printer or under Filament.")
+        name = f"{re.sub(r'[^A-Za-z0-9]+', '_', j['title']).strip('_')}_{i}"
+        db.run("update jobs set state='sending', subtask=? where id=?", name, i)
+        db.run("update revisions set state='printing' where id=?", j["revision_id"])
+    threading.Thread(target=_send, args=(i, name, slot), daemon=True).start()
+    return jsonify(ok=True)
+
+
+def _send(i, name, slot):
+    try:
+        printer.print_file(db.JOBS / f"{i}.gcode.3mf", f"{name}.gcode.3mf", slot, str(int(time.time() * 1000) % 2_147_483_647 or 1),
+                           lambda: db.row("select state from jobs where id=?", i)["state"] != "sending")
+    except PrinterError as e:
+        db.drop_job(i, str(e))
+    except Exception as e:
+        log.exception("sending job %s", i)
+        db.drop_job(i, f"Something broke in 3D Studio: {e}")
+
+
+@app.post("/api/jobs/<int:i>/usage")
+def job_usage(i):
+    """Correct a print's filament, or fill it in for one started from Bambu Studio."""
+    j, g = need("jobs", i), number(request.json.get("grams"), "Grams", 0, 10000)
+    if j["state"] not in ("finished", "failed"):
+        raise Problem("This print hasn't ended yet")
+    s = need("spools", request.json.get("spool"))
+    with db.connect() as c:
+        c.execute("update jobs set used_g=?, spool_id=? where id=?", (g, s["id"], i))
+        c.execute("insert into usage(spool_id, job_id, grams, note, at) values(?,?,?,?,?) on conflict(job_id) do update set spool_id=excluded.spool_id, grams=excluded.grams", (s["id"], i, g, j["title"], j["ended"]))
+    return jsonify(ok=True)
+
+
+# ---- filament
+def spool_fields(d):
+    name, preset, color = str(d.get("name", "")).strip(), str(d.get("preset", "")), str(d.get("color", ""))
+    if not name:
+        raise Problem("Give the spool a name")
+    if preset not in slicer.presets():
+        raise Problem("Choose a filament type")
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+        raise Problem("Choose a colour")
+    slot = str(d.get("slot") or "") or None
+    if slot and not slot.isdigit():
+        raise Problem("Unknown slot")
+    return name, next(m for m in ("PETG", "PLA", "TPU") if m in preset), preset, color, slot
+
+
+@app.post("/api/spools")
+def add_spool():
+    name, material, preset, color, slot = spool_fields(request.json)
+    left = number(request.json.get("left"), "Grams left", 1, 20000)
+    if slot:
+        db.run("update spools set slot=null where slot=?", slot)
+    return jsonify(id=db.run("insert into spools(name, material, preset, color, net_g, slot, added) values(?,?,?,?,?,?,?)", name, material, preset, color, left, slot, time.time()))
+
+
+@app.put("/api/spools/<int:i>")
+def edit_spool(i):
+    need("spools", i)
+    name, material, preset, color, slot = spool_fields(request.json)
+    left = number(request.json.get("left"), "Grams left", 0, 20000)
+    was = number(request.json.get("was"), "Grams left before", -20000, 20000)          # what the page showed: a print may have ended since
+    with db.connect() as c:
+        if slot:
+            c.execute("update spools set slot=null where slot=? and id!=?", (slot, i))
+        c.execute("update spools set name=?, material=?, preset=?, color=?, slot=? where id=?", (name, material, preset, color, slot, i))
+        if abs(was - left) > 0.05:
+            c.execute("insert into usage(spool_id, grams, note, at) values(?,?,?,?)", (i, was - left, "corrected by hand", time.time()))
+    return jsonify(ok=True)
+
+
+@app.delete("/api/spools/<int:i>")
+def drop_spool(i):
+    need("spools", i)
+    db.run("update spools set archived=1, slot=null where id=?", i)
+    return jsonify(ok=True)
+
+
+# ---- settings
+@app.post("/api/printer/find")
+def find_printer():
+    got = discover()
+    if not got:
+        raise Problem("No printer heard on the network. Check that it's on and connected.")
+    return jsonify(got)
+
+
+@app.post("/api/settings")
+def save_settings():
+    d = request.json
+    ip, serial, code = (str(d.get(k, "")).strip() for k in ("ip", "serial", "code"))
+    if not re.fullmatch(r"[\w.-]+", ip) or not re.fullmatch(r"[A-Za-z0-9]+", serial):
+        raise Problem("Fill in the printer's address and serial number, or press Find")
+    if code and not re.fullmatch(r"[A-Za-z0-9]{6,32}", code):
+        raise Problem("The access code is the short code on the printer's LAN Only Mode screen")
+    for k, v in (("ip", ip), ("serial", serial), *([("code", code)] if code else [])):
+        db.set_setting(k, v)
+    printer.start()
+    return jsonify(ok=True)

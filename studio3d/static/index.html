@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3D Studio</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='11' fill='none' stroke='%23c2541b' stroke-width='8'/></svg>">
+<style>
+:root{--bg:#eef0ee;--card:#fff;--ink:#1d2321;--soft:#5d6864;--line:#d5dad7;--go:#1f6b57;--go-ink:#fff;--hot:#b8481a;--well:#e3e7e4;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#151a18;--card:#1f2624;--ink:#e8edea;--soft:#9ba8a3;--line:#36403c;--go:#6cc3a8;--go-ink:#10201b;--hot:#f0895a;--well:#2a3330;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Avenir Next",Avenir,"Segoe UI",Cantarell,sans-serif;font-variant-numeric:tabular-nums}
+main,header>div{max-width:1080px;margin:auto;padding:0 20px}
+header{border-bottom:1px solid var(--line);background:var(--card)}
+header>div{display:flex;gap:8px 28px;align-items:center;flex-wrap:wrap;padding-block:14px}
+h1{font-size:20px;margin:0;font-weight:700}
+h2{font-size:22px;margin:36px 0 12px;font-weight:650}section>.row{align-items:center;margin:36px 0 12px}section>.row h2{margin:0}
+h3{font-size:18px;margin:0;font-weight:650}
+#printer{flex:1;min-width:220px}
+.soft{color:var(--soft)}.small{font-size:14px}.hot{color:var(--hot)}
+.bar{height:6px;background:var(--well);border-radius:3px;overflow:hidden;margin-top:5px}.bar i{display:block;height:100%;background:var(--go)}
+button,select,input{font:inherit;color:inherit}
+button{border:1px solid var(--line);background:var(--card);border-radius:7px;padding:8px 14px;min-height:40px;cursor:pointer}
+button:hover{border-color:var(--soft)}
+button.go{background:var(--go);border-color:var(--go);color:var(--go-ink);font-weight:650}
+button.plain{border-color:transparent;background:none;color:var(--soft);padding-inline:8px;text-decoration:underline;text-underline-offset:3px}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+input,select{background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:8px 10px;min-height:40px;width:100%}
+input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:var(--go);flex:none}
+input[type=color]{padding:3px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px;margin-bottom:14px}
+.row{display:flex;gap:10px 16px;align-items:center;flex-wrap:wrap}.push{margin-left:auto}
+.parts{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:16px 0}
+.part{background:var(--well);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:6px}
+.part canvas{width:100%;aspect-ratio:4/3;display:block}
+.part label{display:flex;gap:8px;align-items:center;min-height:32px;cursor:pointer;overflow-wrap:anywhere}
+.part.off canvas{opacity:.35}
+.part input[type=number]{width:64px;min-height:32px;padding:3px 8px;background:var(--card)}
+.spools{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.spool{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;display:flex;gap:14px;align-items:center;text-align:left;width:100%}
+.spool svg{width:64px;flex:none}
+table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:9px 12px 9px 0;border-bottom:1px solid var(--line);vertical-align:top}th{font-weight:500;color:var(--soft);font-size:14px}.n{text-align:right;white-space:nowrap}
+.scroll{overflow-x:auto}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);padding:24px;width:min(480px,calc(100vw - 32px))}
+dialog::backdrop{background:#0008}
+form{display:grid;gap:14px}form label{display:grid;gap:4px}form label.check{display:flex;gap:10px;align-items:center}
+.plan{border-top:1px solid var(--line);margin-top:6px;padding-top:16px}
+#toast{position:fixed;inset:auto 16px 16px;max-width:640px;margin:auto;background:var(--hot);color:var(--card);padding:12px 16px;border-radius:8px;z-index:9;white-space:pre-line}
+.dot{display:inline-block;width:12px;height:12px;border-radius:50%;border:1px solid var(--soft);vertical-align:-1px;margin-right:6px}
+p{margin:6px 0;max-width:70ch;white-space:pre-line}
+</style></head><body>
+<header><div><h1>3D Studio</h1><div id="printer" aria-live="polite"></div><button id="settings">Settings</button></div></header>
+<main>
+<section><h2>Ready to print</h2><div id="new"></div></section>
+<section><div class="row"><h2>Filament</h2><span class="soft small" id="month"></span><button class="push" id="addspool">Add a spool</button></div><div class="spools" id="spools"></div></section>
+<section><h2>Prints</h2><div id="jobs" class="scroll"></div></section>
+<section><div class="row"><h2>Projects</h2><button class="push" id="check">Check for revisions now</button><button id="addproject">Install a project</button></div><div id="projects"></div></section>
+<section id="older" style="margin-bottom:60px"></section>
+</main>
+<dialog id="dlg"></dialog><div id="toast" role="alert" hidden></div>
+<script type="module">
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt()};`)
+let S,plans={},choice={},busy={}
+const api=async(m,u,b)=>{let r;try{r=await fetch(u,{method:m,headers:{'Content-Type':'application/json'},body:m=='GET'?undefined:JSON.stringify(b??{})})}catch{throw Error("3D Studio isn't answering. Is tank2 on?")}
+ const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.error||`3D Studio answered with error ${r.status}`);return j}
+let tt;const say=m=>{const t=$('#toast');t.textContent=m;t.hidden=!m;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,12000)}
+const act=async(b,f)=>{if(b)b.disabled=true;try{await f()}catch(e){say(e.message);return}finally{if(b)b.disabled=false}await load(true)}
+const time=s=>{const m=Math.round(s/60);return m<60?`${m} min`:`${Math.floor(m/60)} h ${m%60} min`}
+const when=t=>new Date(t*1e3).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
+const g=x=>x==null?'?':x<100?`${+(+x).toFixed(1)} g`:`${Math.round(x)} g`
+const slotName=id=>S.printer.slots.find(s=>s.id==id)?.name??(id?`slot ${id}`:'not loaded')
+
+// ---- part pictures: one hidden WebGL canvas draws them all
+const gl=(()=>{const c=document.createElement('canvas');c.width=480;c.height=360;const g=c.getContext('webgl',{preserveDrawingBuffer:true,antialias:true,alpha:true});if(!g)return null
+ const sh=(t,s)=>{const x=g.createShader(t);g.shaderSource(x,s);g.compileShader(x);return x},p=g.createProgram()
+ g.attachShader(p,sh(g.VERTEX_SHADER,'attribute vec3 p,n;uniform mat3 r;uniform vec3 c;uniform float k;varying vec3 v;void main(){vec3 q=r*(p-c)*k;v=r*n;gl_Position=vec4(q.x*.75,q.y,-q.z*.2,1.);}'))
+ g.attachShader(p,sh(g.FRAGMENT_SHADER,'precision mediump float;varying vec3 v;uniform vec3 col;void main(){vec3 n=normalize(v);float l=.42+.5*max(0.,dot(n,normalize(vec3(-.4,.75,.6))))+.12*max(0.,n.x);gl_FragColor=vec4(col*l,1.);}'))
+ g.linkProgram(p);g.useProgram(p);g.enable(g.DEPTH_TEST);return{c,g,p}})()
+const meshes={}
+const mesh=sha=>meshes[sha]??=fetch(`/api/parts/${sha}.stl`).then(r=>r.arrayBuffer()).then(b=>{
+ const d=new DataView(b),n=b.byteLength>84?d.getUint32(80,true):0;let t=[]
+ if(b.byteLength==84+50*n)for(let i=0;i<n;i++)for(let j=0;j<9;j++)t.push(d.getFloat32(96+50*i+4*j,true))
+ else t=[...new TextDecoder().decode(b).matchAll(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g)].flatMap(m=>[+m[1],+m[2],+m[3]])
+ const o=new Float32Array(t.length*2),lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9]
+ for(let i=0;i<t.length;i+=9){const a=t.slice(i,i+3),u=[0,1,2].map(k=>t[i+3+k]-a[k]),v=[0,1,2].map(k=>t[i+6+k]-a[k]),n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],l=Math.hypot(...n)||1
+  for(let q=0;q<3;q++)for(let k=0;k<3;k++){const x=t[i+3*q+k];o[(i+3*q)*2+k]=x;o[(i+3*q)*2+3+k]=n[k]/l;lo[k]=Math.min(lo[k],x);hi[k]=Math.max(hi[k],x)}}
+ return{o,c:lo.map((x,k)=>(x+hi[k])/2),size:hi.map((x,k)=>x-lo[k])}})
+async function picture(cv,sha,color,yaw=.6){if(!gl)return;let m;try{m=await mesh(sha)}catch{return}
+ const{g,p,c}=gl,A=yaw,B=.62,ca=Math.cos(A),sa=Math.sin(A),cb=Math.cos(B),sb=Math.sin(B)
+ g.viewport(0,0,480,360);g.clearColor(0,0,0,0);g.clear(g.COLOR_BUFFER_BIT|g.DEPTH_BUFFER_BIT)
+ g.bindBuffer(g.ARRAY_BUFFER,m.b??=g.createBuffer());g.bufferData(g.ARRAY_BUFFER,m.o,g.STATIC_DRAW)
+ for(const[a,o]of[['p',0],['n',12]]){const l=g.getAttribLocation(p,a);g.enableVertexAttribArray(l);g.vertexAttribPointer(l,3,g.FLOAT,false,24,o)}
+ const u=n=>g.getUniformLocation(p,n),h=parseInt(color.slice(1),16),lift=x=>.16+.84*x/255
+ g.uniformMatrix3fv(u('r'),false,[ca,sa*sb,-sa*cb,-sa,ca*sb,-ca*cb,0,cb,sb]);g.uniform3fv(u('c'),m.c);g.uniform1f(u('k'),1.85/Math.hypot(...m.size));g.uniform3f(u('col'),lift(h>>16),lift(h>>8&255),lift(h&255))
+ g.drawArrays(g.TRIANGLES,0,m.o.length/6);cv.width=480;cv.height=360;cv.getContext('2d').drawImage(c,0,0)
+ cv.title=m.size.map(x=>x.toFixed(0)).join(' × ')+' mm'}
+const turn=(cv,sha,color)=>{let yaw=.6,x0;cv.style.touchAction='pan-y';cv.onpointerdown=e=>{x0=e.clientX;cv.setPointerCapture(e.pointerId)};cv.onpointerup=()=>x0=null;cv.onpointermove=e=>{if(x0==null)return;yaw+=(e.clientX-x0)/60;x0=e.clientX;picture(cv,sha,color(),yaw)}}
+
+// ---- drawing the page
+const ring=(s,full=1000)=>{const c=2*Math.PI*20,f=Math.max(0,Math.min(1,s.left_g/full));return`<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="20" fill="none" stroke="var(--well)" stroke-width="16"/><circle cx="32" cy="32" r="20" fill="none" stroke="${esc(s.color)}" stroke-width="16" stroke-dasharray="${c*f} ${c}" transform="rotate(-90 32 32)"/><circle cx="32" cy="32" r="28.5" fill="none" stroke="var(--soft)" stroke-width="1"/><circle cx="32" cy="32" r="11.5" fill="none" stroke="var(--soft)" stroke-width="1"/></svg>`}
+const best=r=>{const m=r.manifest.material,l=S.spools.filter(s=>s.slot);return (l.find(s=>s.material==m)??S.spools.find(s=>s.material==m)??l[0]??S.spools[0])?.id}
+const pick=r=>choice[r.id]??={parts:Object.fromEntries(r.manifest.parts.map(p=>[p.name,p.needed?p.count:0])),spool:null}
+function card(r){const c=pick(r),m=r.manifest,sp=c.spool??=best(r),pl=plans[r.id],s=S.spools.find(x=>x.id==sp),b=busy[r.id],skip=m.parts.filter(p=>!p.needed).length
+ return`<article class="card" data-r="${r.id}"><div class="row"><h3>${esc(m.title)}, revision ${r.revision}</h3><span class="soft small push">${esc(r.project)}, ${when(r.found)}</span></div>
+ ${m.notes?`<p>${esc(m.notes)}</p>`:''}${skip?`<p class="soft small">${skip==1?'1 part is':skip+' parts are'} unchanged since you last printed ${skip==1?'it':'them'}, so ${skip==1?"it's":"they're"} left out. Tick to print again.</p>`:''}
+ <div class="parts">${m.parts.map((p,i)=>`<div class="part ${c.parts[p.name]?'':'off'}"><canvas data-i="${i}" width="480" height="360"></canvas><label><input type="checkbox" data-p="${i}" ${c.parts[p.name]?'checked':''}>${esc(p.name)}</label>${p.count>1||c.parts[p.name]>1?`<label class="small">Copies <input type="number" min="1" max="200" data-n="${i}" value="${c.parts[p.name]||p.count}"></label>`:''}</div>`).join('')}</div>
+ ${S.spools.length?`<div class="row"><label class="row">Filament <select data-spool style="width:auto;max-width:100%">${S.spools.map(x=>`<option value="${x.id}" ${x.id==sp?'selected':''}>${esc(x.name)} (${g(x.left_g)} left, ${esc(slotName(x.slot))})</option>`).join('')}</select></label>
+ ${pl?'':`<button class="go" data-do="slice" ${b?'disabled':''}>${b?'Slicing…':'Slice it'}</button>`}<button class="plain push" data-do="skipped">Skip this revision</button><button class="plain" data-do="printed">I already printed it</button></div>`:`<p>Add the spool you're using under Filament, then you can slice this.</p>`}
+ ${s&&m.material&&s.material!=m.material?`<p class="hot small">This was designed for ${esc(m.material)}, and that spool is ${esc(s.material)}.</p>`:''}
+ ${pl?`<div class="plan"><div class="row"><strong>${g(pl.grams)}</strong><strong>${time(pl.seconds)}</strong><span class="soft">leaves ${g(pl.left-pl.grams)} on ${esc(s?.name)}</span></div>
+ ${pl.grams>pl.left?`<p class="hot">There isn't enough filament left on that spool.</p>`:''}
+ <div class="row" style="margin-top:12px"><label class="row"><input type="checkbox" data-clear ${c.clear?'checked':''}>The bed is empty and clean</label><button class="go" data-do="print" ${c.clear?'':'disabled'}>Print it</button><a class="small" href="/api/jobs/${pl.id}/file">Download for Bambu Studio</a></div></div>`:''}</article>`}
+function drawPics(){document.querySelectorAll('[data-r]').forEach(el=>{const r=S.revisions.find(x=>x.id==el.dataset.r);const col=()=>S.spools.find(s=>s.id==pick(r).spool)?.color??'#c9a27a';el.querySelectorAll('canvas').forEach(cv=>{const sha=r.manifest.parts[cv.dataset.i].sha;picture(cv,sha,col());turn(cv,sha,col)})})}
+let last={}
+const put=(id,h)=>{if(last[id]===h)return false;last[id]=h;$(id).innerHTML=h;return true}
+function draw(){
+ const p=S.printer,on=['RUNNING','PREPARE','PAUSE','SLICING'].includes(p.state),st={RUNNING:'Printing',PREPARE:'Getting ready',PAUSE:'Paused',SLICING:'Getting ready',FINISH:'Finished',FAILED:'Stopped',IDLE:'Idle'}[p.state]??p.state
+ put('#printer',!p.connected?`<span class="soft">${esc(p.error)}</span>`:on?`<div class="row small"><strong>${st}: ${esc(p.title)}</strong><span class="soft">${p.layers?`layer ${p.layer} of ${p.layers}, `:''}${p.minutes!=null?time(p.minutes*60)+' left':''}</span></div><div class="bar"><i style="width:${+p.percent||0}%"></i></div>`:`<strong>Printer ready</strong>${p.state=='FINISH'||p.state=='FAILED'?` <span class="soft small">last print ${st.toLowerCase()}</span>`:''}${p.developer===false?'<div class="hot small">Developer Mode is off, so prints can\'t be started from here. On the printer: Settings, LAN Only Mode, Developer Mode.</div>':''}`)
+ const nw=S.revisions.filter(r=>r.state=='new')
+ document.title=(nw.length?`(${nw.length}) `:'')+'3D Studio'
+ if(put('#new',nw.map(card).join('')||`<p class="soft">${S.projects.length?'Nothing new. A revision shows up here within a minute of being pushed to GitHub.':'Install a project below to see its prints here.'}</p>`))drawPics()
+ put('#month',`${S.month_g} g used in the last 30 days`)
+ put('#spools',S.spools.map(s=>`<button class="spool" data-spool-id="${s.id}" aria-label="Edit ${esc(s.name)}">${ring(s)}<span><strong>${esc(s.name)}</strong><br>${g(s.left_g)} left<br><span class="soft small">${esc(slotName(s.slot))}</span></span></button>`).join('')||'<p class="soft">No spools yet.</p>')
+ put('#jobs',S.jobs.length?`<table><tr><th>Print<th>Filament<th class="n">Used<th>Ended<th></tr>${S.jobs.map(j=>`<tr><td><strong>${esc(j.title)}</strong><br><span class="small ${j.state=='failed'?'hot':'soft'}">${{slicing:'Slicing',sending:'Sending to the printer',printing:`Printing, ${j.progress}%`,finished:'Finished',failed:'Failed'}[j.state]}${j.message?'. '+esc(j.message):''}</span><td>${j.spool?`<span class="dot" style="background:${esc(j.color)}"></span>${esc(j.spool)}`:'<span class="soft">not set</span>'}<td class="n">${j.ended?g(j.used_g):`${g(j.est_g)} planned`}<td class="soft small">${j.ended?when(j.ended):''}<td>${j.ended?`<button class="plain" data-use="${j.id}">Correct</button>`:''}</tr>`).join('')}</table>`:'<p class="soft">Nothing printed yet.</p>')
+ put('#projects',S.projects.map(x=>`<div class="card row"><div><strong>${esc(x.name)}</strong><div class="soft small">${esc(x.url)}${x.checked?`, checked ${when(x.checked)}`:''}</div>${x.error?`<p class="hot small">${esc(x.error)}</p>`:''}</div><button class="plain push" data-drop="${x.id}">Remove</button></div>`).join('')||'<p class="soft">No projects installed.</p>')
+ const old=S.revisions.filter(r=>r.state=='skipped'||r.state=='printed')
+ put('#older',old.length?`<h2>Earlier revisions</h2>${old.map(r=>`<div class="row" style="padding:6px 0"><span>${esc(r.manifest.title)}, revision ${r.revision}</span><span class="soft small">${r.state}</span><button class="plain" data-again="${r.id}">Offer again</button></div>`).join('')}`:'')
+}
+async function load(force){try{S=await api('GET','/api/state');if(force)last['#new']=null;draw()}catch(e){put('#printer',`<span class="hot">${esc(e.message)}</span>`)}}
+
+// ---- doing things
+$('#new').onchange=e=>{const el=e.target.closest('[data-r]'),r=S.revisions.find(x=>x.id==el.dataset.r),c=pick(r),d=e.target.dataset,P=r.manifest.parts
+ if('clear'in d){c.clear=e.target.checked}else{delete plans[r.id];c.clear=false
+  if(d.p)c.parts[P[d.p].name]=e.target.checked?P[d.p].count:0
+  if(d.n)c.parts[P[d.n].name]=Math.max(1,Math.min(200,+e.target.value||1))
+  if('spool'in d)c.spool=+e.target.value}
+ const key=e.target.getAttributeNames().find(a=>a.startsWith('data-')),v=e.target.getAttribute(key);draw();document.querySelector(`[data-r="${r.id}"] [${key}="${v}"]`)?.focus()}
+$('#new').onclick=e=>{const b=e.target.closest('[data-do]');if(!b)return;const id=+b.closest('[data-r]').dataset.r,r=S.revisions.find(x=>x.id==id),c=pick(r),d=b.dataset.do
+ if(d=='slice'){busy[id]=true;draw();act(null,async()=>{try{plans={};plans[id]=await api('POST',`/api/revisions/${id}/slice`,{parts:c.parts,spool:c.spool})}finally{delete busy[id];last['#new']=null;draw()}})}
+ else if(d=='print')act(b,async()=>{await api('POST',`/api/jobs/${plans[id].id}/print`,{bed_clear:c.clear});delete plans[id];c.clear=false})
+ else act(b,()=>api('POST',`/api/revisions/${id}/state`,{state:d}))}
+const dlg=$('#dlg'),ask=(title,body,go,ok='Save')=>{dlg.innerHTML=`<form method="dialog"><h3>${title}</h3>${body}<p class="hot small" role="alert"></p><div class="row"><button class="go" value="ok">${ok}</button><button type="button" data-close>Cancel</button></div></form>`
+ const f=dlg.querySelector('form');dlg.querySelector('[data-close]').onclick=()=>dlg.close();f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector('.go');b.disabled=true;try{await go(Object.fromEntries(new FormData(f)));dlg.close();await load(true)}catch(x){f.querySelector('[role=alert]').textContent=x.message}finally{b.disabled=false}};dlg.showModal();return f}
+const opts=(l,v)=>l.map(([k,t])=>`<option value="${esc(k)}" ${k==(v??'')?'selected':''}>${esc(t)}</option>`).join('')
+function spoolForm(s){const was=s?.left_g,f=ask(s?`Edit ${esc(s.name)}`:'Add a spool',`<label>Name<input name="name" required value="${esc(s?.name)}" placeholder="SUNLU PETG, walnut brown"></label><label>Type<select name="preset">${opts(S.presets.map(p=>[p,p]),s?.preset)}</select></label><label>Colour<input type="color" name="color" value="${esc(s?.color??'#7a4a2b')}"></label><label>Grams left, without the spool itself<input name="left" type="number" step="any" min="0" required value="${s?.left_g??1000}"></label><label>Loaded in<select name="slot">${opts([['','Not loaded'],...S.printer.slots.map(x=>[x.id,x.name+(x.material?` (${x.material})`:'')])],s?.slot)}</select></label>${s?'<button type="button" class="plain" data-del style="justify-self:start">Spool is used up, remove it</button>':''}`,d=>api(s?'PUT':'POST','/api/spools'+(s?'/'+s.id:''),{...d,was}),s?'Save':'Add spool')
+ if(s)f.querySelector('[data-del]').onclick=()=>{dlg.close();act(null,()=>api('DELETE',`/api/spools/${s.id}`))}}
+$('#addspool').onclick=()=>spoolForm()
+$('#spools').onclick=e=>{const b=e.target.closest('[data-spool-id]');if(b)spoolForm(S.spools.find(s=>s.id==b.dataset.spoolId))}
+$('#jobs').onclick=e=>{const b=e.target.closest('[data-use]');if(!b)return;const j=S.jobs.find(x=>x.id==b.dataset.use);if(!S.spools.length)return say('Add a spool first.');ask(`Filament used by ${esc(j.title)}`,`<label>Spool<select name="spool">${opts(S.spools.map(s=>[s.id,s.name]),j.spool_id)}</select></label><label>Grams<input name="grams" type="number" step="any" min="0" required value="${j.used_g??''}"></label>`,d=>api('POST',`/api/jobs/${j.id}/usage`,d))}
+$('#addproject').onclick=()=>ask('Install a project','<label>GitHub repo<input name="url" required placeholder="priestc/takeloom"></label><p class="soft small">Its prints are read from the 3d_prints folder.</p>',d=>api('POST','/api/projects',d),'Install')
+$('#projects').onclick=e=>{const b=e.target.closest('[data-drop]');if(!b)return;const p=S.projects.find(x=>x.id==b.dataset.drop);ask(`Remove ${esc(p.name)}?`,'<p>Its revisions disappear from this page. The repo and your print history are not touched.</p>',()=>api('DELETE',`/api/projects/${p.id}`),'Remove')}
+$('#check').onclick=e=>act(e.target,()=>api('POST','/api/projects/check'))
+$('#older').onclick=e=>{const b=e.target.closest('[data-again]');if(b)act(b,()=>api('POST',`/api/revisions/${b.dataset.again}/state`,{state:'new'}))}
+$('#settings').onclick=()=>{const s=S.settings,f=ask('Printer',`<label>Address<input name="ip" required value="${esc(s.ip)}"></label><label>Serial number<input name="serial" required value="${esc(s.serial)}"></label><button type="button" data-find style="justify-self:start">Find the printer</button><label>Access code<input name="code" type="password" autocomplete="off" placeholder="${s.code_set?'saved, leave empty to keep it':''}" ${s.code_set?'':'required'}></label><p class="soft small">On the printer, open Settings, LAN Only Mode. Copy the access code from there and turn on Developer Mode.</p>`,d=>api('POST','/api/settings',d))
+ f.querySelector('[data-find]').onclick=async e=>{const b=e.target;b.disabled=true;b.textContent='Listening…';try{const p=await api('POST','/api/printer/find');f.ip.value=p.ip;f.serial.value=p.serial}catch(x){f.querySelector('[role=alert]').textContent=x.message}b.disabled=false;b.textContent='Find the printer'}}
+load();setInterval(()=>{if(!document.hidden)load()},3000);document.onvisibilitychange=()=>document.hidden||load()
+</script></body></html>

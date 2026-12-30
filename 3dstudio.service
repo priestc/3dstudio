@@ -1,0 +1,15 @@
+# A user service (no sudo needed; starts at boot because lingering is on):
+#   cp 3dstudio.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now 3dstudio.service
+[Unit]
+Description=3D Studio (prints new revisions from my projects)
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/3dstudio serve
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,201 @@
+import json
+import os
+import struct
+import subprocess
+import tempfile
+import threading
+import time
+import zipfile
+
+os.environ["STUDIO3D_HOME"] = tempfile.mkdtemp()
+import pytest
+
+from studio3d import db, printer as pr, projects, slicer, web
+
+SER = "0123"
+IDLE = {"command": "push_status", "gcode_state": "IDLE", "subtask_name": "old", "fun": "0", "ams": {"ams": [
+    {"id": "0", "info": "1003", "tray": [{"id": "0", "tray_type": "PLA", "tray_color": "AABBCCFF"}, {"id": "1", "tray_type": "PETG", "tray_color": "112233FF"}]},
+    {"id": "128", "info": "1104", "tray": [{"id": "0"}]}]}, "vir_slot": [{"id": "254"}, {"id": "255", "tray_type": "TPU", "tray_color": "000000FF"}]}
+
+
+def box(x, y, z, order=1):
+    v = [(a, b, c) for a in (0, x) for b in (0, y) for c in (0, z)]
+    f = [(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1), (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 5, 7), (1, 7, 3)][::order]
+    return b"\0" * 80 + struct.pack("<I", 12) + b"".join(struct.pack("<12fH", 0, 0, 0, *v[a], *v[b], *v[c], 0) for a, b, c in f)
+
+
+class Repo:
+    def __init__(self, path):
+        self.path = path
+        (path / "stl").mkdir(parents=True)
+        self.git("init", "-q", "-b", "main")
+
+    def git(self, *a):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=self.path, check=True)
+
+    def push(self, rev, parts, extra=""):
+        d = self.path / "3d_prints/thing"
+        d.mkdir(parents=True, exist_ok=True)
+        t = f'title="Thing"\nrevision={rev}\nmaterial="PLA"\n{extra}\n'
+        for name, (data, since) in parts.items():
+            (self.path / f"stl/{name}.stl").write_bytes(data)
+            t += f'[[parts]]\nname="{name}"\nfile="../../stl/{name}.stl"\nsince={since}\n'
+        (d / "print.toml").write_text(t)
+        self.git("add", "-A")
+        self.git("commit", "-qm", f"r{rev}")
+
+
+@pytest.fixture
+def http(tmp_path, monkeypatch):
+    for n in ("HOME", "BLOBS", "REPOS", "JOBS"):
+        monkeypatch.setattr(db, n, tmp_path / "data" / {"HOME": ""}.get(n, n))
+    db.init()
+    db.set_setting("allow_local", "1")
+    web.printer.data, web.printer.connected, web.printer.error, web.printer.sent = {}, True, None, []
+    monkeypatch.setattr(web.printer, "send", web.printer.sent.append)
+    monkeypatch.setattr(pr, "upload", lambda *a: None)
+    web.printer.report(dict(IDLE))
+    return web.app.test_client()
+
+
+def latest():
+    return {p["name"]: p["needed"] for p in projects.needed(db.row("select * from revisions order by id desc"))["parts"]}
+
+
+def until(f):
+    end = time.time() + 5
+    while not f():
+        assert time.time() < end
+        time.sleep(0.02)
+
+
+def printing(http, rev=None):
+    """Install a repo, slice its revision, and start it."""
+    r = db.row("select * from revisions where state='new' order by id desc")
+    sp = db.spools()[0]["id"] if db.spools() else http.post("/api/spools", json={"name": "brown", "preset": "Generic PLA", "color": "#7a4a2b", "left": 500, "slot": "0"}).json["id"]
+    want = {k: 1 for k, v in latest().items() if v}
+    got = http.post(f"/api/revisions/{r['id']}/slice", json={"parts": want, "spool": sp})
+    assert got.status_code == 200, got.json
+    assert http.post(f"/api/jobs/{got.json['id']}/print", json={}).status_code == 400            # bed not checked
+    a = http.post(f"/api/jobs/{got.json['id']}/print", json={"bed_clear": True})
+    assert a.status_code == 200, a.json
+    until(lambda: web.printer.sent)
+    cmd = web.printer.sent.pop()["print"]
+    web.printer.report({"gcode_state": "RUNNING", "subtask_name": cmd["subtask_name"], "mc_percent": 0})
+    for t in [t for t in threading.enumerate() if "_send" in t.name]:
+        t.join(3)
+    return got.json, cmd
+
+
+def test_shape_id():
+    assert projects.shape_id(box(1, 2, 3)) == projects.shape_id(box(1, 2, 3, -1)) != projects.shape_id(box(1, 2, 4))
+
+
+def test_revisions_offer_only_changed_parts(http, tmp_path):
+    repo = Repo(tmp_path / "proj")
+    repo.push(3, {"a": (box(20, 20, 5), 3), "b": (box(9, 20, 5), 2)})
+    assert http.post("/api/projects", json={"url": f"file://{repo.path}"}).status_code == 200
+    assert latest() == {"a": True, "b": False}                       # b was printed before this app came along
+    plan, cmd = printing(http)
+    assert 0.5 < plan["grams"] < 20 and cmd["ams_mapping"] == [0] and cmd["ams_mapping2"] == [{"ams_id": 0, "slot_id": 0}] and cmd["use_ams"] is True
+    web.printer.report({"mc_percent": 60})
+    assert db.row("select state from revisions")["state"] == "printing"
+    web.printer.report({"gcode_state": "FINISH", "mc_percent": 100})
+    web.printer.report({"gcode_state": "FINISH"})
+    j = db.row("select * from jobs")
+    assert j["state"] == "finished" and j["used_g"] == plan["grams"] and db.spools()[0]["left_g"] == round(500 - plan["grams"], 1)
+    pid = db.row("select id from projects")["id"]
+    repo.push(4, {"a": (box(20, 20, 5, -1), 4), "b": (box(9, 20, 6), 4)})
+    projects.check(pid)
+    assert latest() == {"a": False, "b": True}                       # a's file changed, but not its shape
+    # b's print fails halfway: half the filament, and b is still needed, also in the next revision
+    plan, cmd = printing(http)
+    web.printer.report({"mc_percent": 50})
+    web.printer.report({"gcode_state": "FAILED"})
+    j = db.row("select * from jobs order by id desc")
+    assert j["state"] == "failed" and j["used_g"] == pytest.approx(plan["grams"] / 2, abs=.01)
+    assert db.row("select state from revisions where revision=4")["state"] == "new"
+    repo.push(5, {"a": (box(21, 20, 5), 5), "b": (box(9, 20, 6), 4)})
+    projects.check(pid)
+    assert latest() == {"a": True, "b": True}
+    assert db.row("select state from revisions where revision=4")["state"] == "replaced"
+    # correcting the grams replaces the count, it doesn't add to it
+    before = db.spools()[0]["left_g"]
+    assert http.post(f"/api/jobs/{j['id']}/usage", json={"spool": 1, "grams": j["used_g"] + 10}).status_code == 200
+    assert db.spools()[0]["left_g"] == pytest.approx(before - 10, abs=.11)
+    # editing a spool on a page that is out of date keeps what was used since
+    left, edit = db.spools()[0]["left_g"], {"name": "brown", "preset": "Generic PLA", "color": "#7a4a2b", "slot": "0"}
+    http.put("/api/spools/1", json=edit | {"was": 500, "left": 500})
+    assert db.spools()[0]["left_g"] == left
+    http.put("/api/spools/1", json=edit | {"was": 500, "left": 480})
+    assert db.spools()[0]["left_g"] == pytest.approx(left - 20)
+
+
+def test_bad_manifests(http, tmp_path):
+    repo = Repo(tmp_path / "proj")
+    repo.push(1, {"a": (box(1, 1, 1), 1)})
+    f = repo.path / "3d_prints/thing/print.toml"
+    good = f.read_text()
+    for a, b, msg in (("../../stl/a.stl", "../../../../../../etc/hosts", "outside"), ("a.stl", "z.stl", "not in the repo"), ("revision=1", "revision=true", "whole number"), ("since=1", "since=2", "since"),
+                      ("[[parts]]", "[settings]\nspeed=3\n[[parts]]", "unknown settings"), ("title", "[title", "print.toml")):
+        f.write_text(good.replace(a, b, 1))
+        with pytest.raises(projects.ManifestError, match=msg.replace("[", r"\[")):
+            projects.read_manifest(f, repo.path)
+    for url in ("--upload-pack=x", "ssh://x/y", "priestc", "https://x/$(y)"):
+        assert http.post("/api/projects", json={"url": url}).status_code == 400
+
+
+def test_slots_and_merging(http):
+    s = {x["id"]: x for x in web.printer.slots()}
+    assert [s[i]["nozzle"] for i in (0, 1, 128, 254, 255)] == [2, 2, 1, 1, 2] and s[1]["material"] == "PETG" and s[1]["color"] == "#112233"
+    web.printer.report({"ams": {"ams": [{"id": "0", "tray": [{"id": "1"}]}]}})             # slot 2 emptied, nothing else changed
+    s = {x["id"]: x for x in web.printer.slots()}
+    assert s[1]["material"] == "" and s[0]["material"] == "PLA" and s[1]["nozzle"] == 2 and 128 in s
+
+
+def test_external_and_refusals(http, tmp_path):
+    repo = Repo(tmp_path / "proj")
+    repo.push(1, {"a": (box(20, 20, 5), 1)})
+    http.post("/api/projects", json={"url": f"file://{repo.path}"})
+    sp = http.post("/api/spools", json={"name": "x", "preset": "Generic PETG", "color": "#000000", "left": 500, "slot": "254"}).json["id"]
+    j = http.post("/api/revisions/1/slice", json={"parts": {"a": 2}, "spool": sp}).json["id"]
+    go = lambda: http.post(f"/api/jobs/{j}/print", json={"bed_clear": True})
+    web.printer.report({"fun": "20000000"})
+    assert "Developer Mode" in go().json["error"]
+    web.printer.report({"fun": "0", "gcode_state": "RUNNING", "subtask_name": "other", "subtask_id": "7"})
+    assert "busy" in go().json["error"]
+    web.printer.report({"gcode_state": "FINISH"})
+    o = db.row("select * from jobs where title='other'")
+    assert o["state"] == "finished" and o["used_g"] is None                                # its grams can be filled in by hand
+    web.printer.report({"vir_slot": [{"id": "254", "tray_type": "TPU", "tray_color": "000000FF"}]})
+    assert "TPU" in go().json["error"]
+    web.printer.report({"vir_slot": [{"id": "254", "tray_type": "PETG", "tray_color": "000000FF"}]})
+    assert go().status_code == 200 and go().status_code == 400                             # never twice
+    until(lambda: web.printer.sent)
+    c = web.printer.sent.pop()["print"]
+    assert c["use_ams"] is False and c["ams_mapping"] == [-1] and c["ams_mapping2"] == [{"ams_id": 254, "slot_id": 0}]
+    web.printer.report({"command": "project_file", "result": "failed", "reason": "mqtt message verify failed"})
+    until(lambda: db.row("select state from jobs where id=?", j)["state"] == "failed")
+    assert "verify failed" in db.row("select message from jobs where id=?", j)["message"] and db.spools()[0]["left_g"] == 500
+    assert db.row("select state from revisions")["state"] == "new"
+
+
+def test_slicer(tmp_path):
+    (tmp_path / "a.stl").write_bytes(box(30, 30, 10))
+    for nozzle in (1, 2):
+        out = tmp_path / f"{nozzle}.gcode.3mf"
+        got = slicer.slice_parts([(tmp_path / "a.stl", "Part A", 3)], {"walls": 4, "infill": 20, "brim": 0, "layer_height": 0.24}, "Generic PLA", "#7a4a2b", nozzle, out)
+        z = zipfile.ZipFile(out)
+        info, cfg = z.read("Metadata/slice_info.config").decode(), json.loads(z.read("Metadata/project_settings.config"))
+        assert z.testzip() is None and got["grams"] > 5 and got["seconds"] > 300 and "Metadata/plate_1.gcode" in z.namelist()
+        assert 'key="printer_model_id" value="O1D"' in info and f'key="filament_maps" value="{nozzle}"' in info and info.count("<object ") == 3 and "Part_A_3" in info
+        assert (cfg["wall_loops"], cfg["sparse_infill_density"], cfg["layer_height"], cfg["filament_type"]) == ("4", "20%", "0.24", ["PLA"])
+    (tmp_path / "big.stl").write_bytes(box(400, 30, 10))
+    with pytest.raises(slicer.SliceError):
+        slicer.slice_parts([(tmp_path / "big.stl", "Big", 1)], {}, "Generic PLA", "#000000", 1, tmp_path / "x.3mf")
+
+
+def test_other_sites_cannot_post(http):
+    assert http.post("/api/projects/check", json={}, headers={"Origin": "http://evil.example"}).status_code == 403
+    assert http.post("/api/projects/check", data="{}").status_code == 403
+    assert http.post("/api/projects/check", json={}, headers={"Origin": "http://localhost"}).status_code == 200

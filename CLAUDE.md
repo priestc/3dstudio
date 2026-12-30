@@ -1,0 +1,10 @@
+# 3D Studio
+
+See `README.md` for what it does and the `3d_prints/*/print.toml` format.
+
+- Runs on **tank2** (`ssh tank2`) as the user service `3dstudio.service`, port 5075 behind nginx as `3dstudio.lan`.
+- Deploy after a push: `ssh tank2 'pipx install --force git+https://github.com/priestc/3dstudio.git && systemctl --user restart 3dstudio'`. Check first that no print is being sent; a running print carries on, and is picked up again.
+- The printer's access code is in the database's `settings` table. Never print or commit it.
+- A print is only ever started by the user pressing Print on the page. Don't start one from code or a shell.
+- `printer.py` follows the community's description of Bambu's protocol. Developer Mode is needed: without it the printer ignores commands.
+- Never swallow errors: whatever goes wrong with a project, a slice or a print is shown on the page.
