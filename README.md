@@ -7,6 +7,8 @@ to print each new revision, slices it, prints it on the Bambu Lab H2D, and count
 - **Only what changed.** Parts whose shape has already been printed are left out. Tick them to print them again.
 - **Slicing.** Done with Bambu Studio's own command line and H2D profiles, with a Textured PEI plate and 0.4 mm nozzles.
 - **Printing.** Straight to the printer over the network. One spool per print.
+- **What's loaded.** It reads the AMS and spool holders from the printer, and links each slot to the spool with that material and colour. When
+  several spools fit, or none, it asks which one it is.
 - **Filament.** Each finished print's sliced weight comes off its spool. A stopped print counts for the share of its time that ran, which
   is an estimate; press Correct to change it. Prints started from Bambu Studio are listed too, with their grams to be filled in.
 

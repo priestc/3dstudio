@@ -51,7 +51,7 @@ def http(tmp_path, monkeypatch):
         monkeypatch.setattr(db, n, tmp_path / "data" / {"HOME": ""}.get(n, n))
     db.init()
     db.set_setting("allow_local", "1")
-    web.printer.data, web.printer.connected, web.printer.error, web.printer.sent = {}, True, None, []
+    web.printer.data, web.printer.matched, web.printer.connected, web.printer.error, web.printer.sent = {}, {}, True, None, []
     monkeypatch.setattr(web.printer, "send", web.printer.sent.append)
     monkeypatch.setattr(pr, "upload", lambda *a: None)
     web.printer.report(dict(IDLE))
@@ -151,6 +151,27 @@ def test_slots_and_merging(http):
     web.printer.report({"ams": {"ams": [{"id": "0", "tray": [{"id": "1"}]}]}})             # slot 2 emptied, nothing else changed
     s = {x["id"]: x for x in web.printer.slots()}
     assert s[1]["material"] == "" and s[0]["material"] == "PLA" and s[1]["nozzle"] == 2 and 128 in s
+
+
+def test_spools_are_matched_to_slots(http):
+    add = lambda name, preset, color: http.post("/api/spools", json={"name": name, "preset": preset, "color": color, "left": 500}).json["id"]
+    where = lambda: {s["name"]: s["slot"] for s in db.spools()}
+    unknown = lambda: [s["id"] for s in http.get("/api/state").json["unknown"]]
+    add("PLA black", "Generic PLA", "#1b1b1b"), add("PLA red", "Generic PLA", "#dd2629"), add("PLA-CF black", "Generic PLA-CF", "#1b1b1b")
+    fast, tpu = add("fast PLA black", "Generic PLA High Speed", "#1b1b1b"), add("TPU green", "Generic TPU", "#7cc79a")
+    tray = lambda i, t, c: web.printer.report({"ams": {"ams": [{"id": "0", "tray": [{"id": str(i), "tray_type": t, "tray_color": c}]}]}})
+    tray(0, "PLA", "E02020FF")
+    assert where()["PLA red"] == "0"                                    # the only red one
+    tray(1, "PLA-CF", "000000FF")
+    assert where()["PLA-CF black"] == "1"
+    tray(2, "PLA", "000000FF")
+    assert 2 in unknown() and where()["PLA black"] is None              # two fit, so it asks
+    assert where()["TPU green"] is None and 255 in unknown()            # the printer says black
+    assert http.post(f"/api/spools/{fast}/slot", json={"slot": 2}).status_code == 200 and http.post(f"/api/spools/{tpu}/slot", json={"slot": 255}).status_code == 200
+    assert unknown() == [] and where()["fast PLA black"] == "2" and where()["TPU green"] == "255"
+    assert http.post(f"/api/spools/{tpu}/slot", json={"slot": 99}).status_code == 400
+    tray(0, "PETG", "E02020FF")
+    assert unknown() == [0]
 
 
 def test_external_and_refusals(http, tmp_path):

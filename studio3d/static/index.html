@@ -52,7 +52,7 @@ p{margin:6px 0;max-width:70ch;white-space:pre-line}
 <header><div><h1>3D Studio</h1><div id="printer" aria-live="polite"></div><button id="settings">Settings</button></div></header>
 <main>
 <section><h2>Ready to print</h2><div id="new"></div></section>
-<section><div class="row"><h2>Filament</h2><span class="soft small" id="month"></span><button class="push" id="bought"></button><button id="addspool">Add a spool</button></div><p class="hot small" id="boughterr" role="alert"></p><div class="spools" id="spools"></div></section>
+<section><div class="row"><h2>Filament</h2><span class="soft small" id="month"></span><button class="push" id="bought"></button><button id="addspool">Add a spool</button></div><p class="hot small" id="boughterr" role="alert"></p><div id="unknown"></div><div class="spools" id="spools"></div></section>
 <section><h2>Prints</h2><div id="jobs" class="scroll"></div></section>
 <section><div class="row"><h2>Projects</h2><button class="push" id="check">Check for revisions now</button><button id="addproject">Install a project</button></div><div id="projects"></div></section>
 <section><div class="row"><h2>Inventory</h2><span class="soft small">Things you have that can go into a print</span><button class="push" id="invhome"></button></div><p class="hot small" id="inverr" role="alert"></p><div id="inv"></div></section>
@@ -124,6 +124,7 @@ function draw(){
  put('#invhome',S.home_projects?'Disconnect smart-home':'Get my products from smart-home')
  drawInv()
  put('#month',`${S.month_g} g used in the last 30 days`)
+ put('#unknown',S.unknown.map(x=>{const same=s=>s.material==x.material.toUpperCase().split(/[- ]/)[0],l=[...S.spools].sort((a,b)=>same(b)-same(a));return`<div class="card row"><span>${x.color?`<span class="dot" style="background:${esc(x.color)}"></span>`:''}The printer has ${esc(x.material)} in ${esc(x.name)}. Which spool is it?</span><select data-slot="${x.id}" aria-label="Spool in ${esc(x.name)}" style="width:auto;max-width:100%">${opts([['','Choose a spool'],...l.map(s=>[s.id,s.name])],'')}</select></div>`}).join(''))
  put('#spools',S.spools.map(s=>`<button class="spool" data-spool-id="${s.id}" aria-label="Edit ${esc(s.name)}">${ring(s)}<span><strong>${esc(s.name)}</strong><br>${g(s.left_g)} left<br><span class="soft small">${esc(slotName(s.slot))}</span></span></button>`).join('')||'<p class="soft">No spools yet.</p>')
  put('#jobs',S.jobs.length?`<table><tr><th>Print<th>Filament<th class="n">Used<th>Ended<th></tr>${S.jobs.map(j=>`<tr><td><strong>${esc(j.title)}</strong><br><span class="small ${j.state=='failed'?'hot':'soft'}">${{slicing:'Slicing',sending:'Sending to the printer',printing:`Printing, ${j.progress}%`,finished:'Finished',failed:'Failed'}[j.state]}${j.message?'. '+esc(j.message):''}</span><td>${j.spool?`<span class="dot" style="background:${esc(j.color)}"></span>${esc(j.spool)}`:'<span class="soft">not set</span>'}<td class="n">${j.ended?g(j.used_g):`${g(j.est_g)} planned`}<td class="soft small">${j.ended?when(j.ended):''}<td>${j.ended?`<button class="plain" data-use="${j.id}">Correct</button>`:''}</tr>`).join('')}</table>`:'<p class="soft">Nothing printed yet.</p>')
  put('#projects',S.projects.map(x=>`<div class="card row"><div><strong>${esc(x.name)}</strong><div class="soft small">${esc(x.url)}${x.checked?`, checked ${when(x.checked)}`:''}</div>${x.error?`<p class="hot small">${esc(x.error)}</p>`:''}</div><button class="plain push" data-drop="${x.id}">Remove</button></div>`).join('')||'<p class="soft">No projects installed.</p>')
@@ -171,6 +172,7 @@ $('#inv').onclick=e=>{const b=e.target.closest('[data-inv]');if(!b)return;const 
 $('#invhome').onclick=()=>{if(!S.home_projects)return location.href='/home/connect?scope=projects'
  ask('Disconnect smart-home?','<p>Other apps can\'t read your inventory until you connect it again. Your counts and notes are kept.</p>',()=>api('POST','/api/home/disconnect',{scope:'projects'}),'Disconnect')}
 $('#bought').onclick=async e=>{if(!S.home)return location.href='/home/connect';if(!B){e.target.disabled=true;await loadBought();e.target.disabled=false}if(B)boughtForm()}
+$('#unknown').onchange=e=>{const d=e.target;if(d.value)act(d,()=>api('POST',`/api/spools/${d.value}/slot`,{slot:d.dataset.slot}))}
 $('#addspool').onclick=()=>spoolForm()
 $('#spools').onclick=e=>{const b=e.target.closest('[data-spool-id]');if(b)spoolForm(S.spools.find(s=>s.id==b.dataset.spoolId))}
 $('#jobs').onclick=e=>{const b=e.target.closest('[data-use]');if(!b)return;const j=S.jobs.find(x=>x.id==b.dataset.use);if(!S.spools.length)return say('Add a spool first.');ask(`Filament used by ${esc(j.title)}`,`<label>Spool<select name="spool">${opts(S.spools.map(s=>[s.id,s.name]),j.spool_id)}</select></label><label>Grams<input name="grams" type="number" step="any" min="0" required value="${j.used_g??''}"></label>`,d=>api('POST',`/api/jobs/${j.id}/usage`,d))}

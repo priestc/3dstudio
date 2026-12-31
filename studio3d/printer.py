@@ -30,6 +30,20 @@ def _tls():
     return c
 
 
+def family(material):
+    """PLA for PLA-CF, PLA Silk and so on."""
+    return (material or "").upper().split("-")[0].split(" ")[0]
+
+
+def same_filament(material, spool):
+    return family(material) == family(spool["material"]) and ("-CF" in material.upper()) == ("-CF" in spool["preset"].upper())
+
+
+def _apart(a, b):
+    """How far apart two #rrggbb colours are. The printer's are picked from a short list, so they're rarely exact."""
+    return sum((int(a[i:i + 2], 16) - int(b[i:i + 2], 16)) ** 2 for i in (1, 3, 5)) ** .5
+
+
 def discover(seconds=12):
     """(address, serial, model) from the printer's own announcements on the network, or None."""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -111,6 +125,7 @@ class Printer:
     def __init__(self):
         self.lock, self.client, self.data = threading.RLock(), None, {}
         self.connected, self.error, self.seen, self.refused = False, None, 0, None
+        self.matched = {}                        # slot id -> the filament it had when a spool was last looked for
 
     # ---- connection
     def start(self):
@@ -182,7 +197,28 @@ class Printer:
                 p = p | {"ams": self.data.get("ams", {}) | (p["ams"] or {})}
             self.data.update(p)
             state = {k: self.data.get(k) for k in ("gcode_state", "subtask_name", "subtask_id", "mc_percent", "print_error")}
+        if "ams" in p or "vir_slot" in p:
+            self.match_spools()
         track(**state)
+
+    def match_spools(self):
+        """Link newly loaded filament to the spool it must be. When several fit, or none, the page asks."""
+        for s in self.slots():
+            now = (s["material"], s["color"])
+            if self.matched.get(s["id"]) == now:
+                continue                         # looked at already: don't undo a choice made on the page
+            self.matched[s["id"]] = now
+            spools = db.spools()
+            if not s["material"] or any(x["slot"] == str(s["id"]) for x in spools):
+                continue
+            fit = [x for x in spools if not x["slot"] and same_filament(s["material"], x) and s["color"] and _apart(s["color"], x["color"]) < 90]
+            if len(fit) == 1:
+                db.run("update spools set slot=? where id=? and slot is null", str(s["id"]), fit[0]["id"])
+
+    def unknown(self):
+        """Loaded slots whose spool isn't known, or is of another material than the printer says."""
+        spools = {x["slot"]: x for x in db.spools() if x["slot"]}
+        return [s for s in self.slots() if s["material"] and not (str(s["id"]) in spools and family(s["material"]) == family(spools[str(s["id"])]["material"]))]
 
     def slots(self):
         """Every place filament can be loaded: id, name, nozzle it feeds, and what the printer thinks is in it."""

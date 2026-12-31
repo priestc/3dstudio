@@ -72,7 +72,7 @@ def state():
         r["manifest"] = projects.needed(r)
     jobs = db.rows("select j.*, s.name as spool, s.color from jobs j left join spools s on s.id = j.spool_id where j.state != 'sliced' order by j.id desc limit 40")
     month = db.row("select coalesce(sum(grams), 0) as g from usage where at > ? and job_id is not null", time.time() - 30 * 86400)["g"]
-    return jsonify(revisions=revs, jobs=jobs, spools=db.spools(), month_g=round(month), printer=printer.status(), presets=slicer.presets(),
+    return jsonify(revisions=revs, jobs=jobs, spools=db.spools(), month_g=round(month), printer=printer.status(), unknown=printer.unknown(), presets=slicer.presets(),
                    projects=db.rows("select * from projects order by name"), home=bool(db.setting("home_key")), home_projects=bool(db.setting("home_projects_key")), settings={"ip": db.setting("ip", ""), "serial": db.setting("serial", ""), "code_set": bool(db.setting("code"))})
 
 
@@ -246,6 +246,19 @@ def edit_spool(i):
         c.execute("update spools set name=?, material=?, preset=?, color=?, slot=? where id=?", (name, material, preset, color, slot, i))
         if abs(was - left) > 0.05:
             c.execute("insert into usage(spool_id, grams, note, at) values(?,?,?,?)", (i, was - left, "corrected by hand", time.time()))
+    return jsonify(ok=True)
+
+
+@app.post("/api/spools/<int:i>/slot")
+def load_spool(i):
+    """Say which spool is in a slot."""
+    need("spools", i)
+    slot = printer.slot(request.json.get("slot"))
+    if not slot:
+        raise Problem("Unknown slot")
+    with db.connect() as c:
+        c.execute("update spools set slot=null where slot=?", (str(slot["id"]),))
+        c.execute("update spools set slot=? where id=?", (str(slot["id"]), i))
     return jsonify(ok=True)
 
 
