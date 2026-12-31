@@ -94,6 +94,11 @@ def upload(ip, code, path, name):
         with open(path, "rb") as f, ftp.transfercmd(f"STOR {name}") as conn:
             while chunk := f.read(1 << 18):
                 conn.sendall(chunk)
+            conn.settimeout(20)
+            try:                                 # end the encryption properly, or the printer takes the file for cut off (426)
+                conn.unwrap()
+            except OSError:                      # not every firmware answers: the size check below decides
+                pass
         try:                                     # the printer can be slow to confirm, or not do it at all: the size decides
             ftp.sock.settimeout(60)
             ftp.voidresp()
