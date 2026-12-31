@@ -33,7 +33,7 @@ def items():
             r["product"] = r["revision"] == i["product"]
             r["unknown"] = r["state"] == "printed" and not finished(r)                   # printed some other way
             for p in r["prints"]:
-                if p["state"] not in ("finished", "failed"):
+                if p["state"] not in ("finished", "failed") or (p["state"] == "failed" and not p["used_g"]):       # still going, or never started
                     continue
                 t = i["final" if r["product"] and p["state"] == "finished" else "test"]
                 t["prints"] += 1
