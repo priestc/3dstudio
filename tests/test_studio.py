@@ -240,6 +240,37 @@ def test_slicer(tmp_path):
         slicer.slice_parts([(tmp_path / "big.stl", "Big", 1)], {}, "Generic PLA", "#000000", 1, tmp_path / "x.3mf")
 
 
+def test_pauses(http, tmp_path):
+    for n, z in (("a", 10), ("b", 5)):
+        (tmp_path / f"{n}.stl").write_bytes(box(30, 30, z))
+    out = tmp_path / "x.gcode.3mf"
+    slicer.slice_parts([(tmp_path / "a.stl", "Part A", 2), (tmp_path / "b.stl", "Part B", 1)], {"walls": 4}, "Generic PETG", "#7a4a2b", 1, out, [(7.2, 'A 1/4" nut & <washer>'), (3, "Magnet"), (3, "Magnet")])
+    z = zipfile.ZipFile(out)
+    code, info, cfg = z.read("Metadata/plate_1.gcode").decode(), z.read("Metadata/slice_info.config").decode(), json.loads(z.read("Metadata/project_settings.config"))
+    tops = [c.split("; Z_HEIGHT: ")[-1].split("\n")[0] for c in code.split("\n; PAUSE_PRINTING\nM400 U1")[:-1]]
+    assert tops == ["3", "7.2"] and 'key="filament_maps" value="1"' in info and info.count("<object ") == 3 and "Part_A_2" in info
+    assert (cfg["wall_loops"], cfg["filament_type"]) == ("4", ["PETG"])
+
+    repo = Repo(tmp_path / "proj")
+    repo.push(1, {"a": (box(10, 10, 10), 1)})
+    f = repo.path / "3d_prints/thing/print.toml"
+    good = f.read_text()
+    for pause, msg in (('{at=7.3, note="x"}', "nearest ones end at 7.2 and 7.4"), ('{at=11, note="x"}', "10 mm tall"), ('{at=0.2, note="x"}', "can't pause"), ("{at=7.2}", "what to do"), ("7.2", "what to do")):
+        f.write_text(good + f"pauses=[{pause}]\n")
+        with pytest.raises(projects.ManifestError, match=msg):
+            projects.read_manifest(f, repo.path)
+    f.write_text(good)
+    http.post("/api/projects", json={"url": f"file://{repo.path}"})
+    r = db.row("select * from revisions")
+    http.post(f"/api/revisions/{r['id']}/state", json={"state": "printed"})
+    f.write_text(good + 'pauses=[{at=7.2, note="Nut"}]\n')          # also reaches a revision that was printed already
+    repo.git("commit", "-qam", "pause")
+    http.post("/api/projects/check", json={})
+    now = db.row("select * from revisions")
+    assert now["state"] == "printed" and json.loads(now["manifest"])["parts"][0]["pauses"] == [{"at": 7.2, "note": "Nut", "layer": 36}]
+    assert db.row("select error from projects")["error"] is None
+
+
 def test_other_sites_cannot_post(http):
     assert http.post("/api/projects/check", json={}, headers={"Origin": "http://evil.example"}).status_code == 403
     assert http.post("/api/projects/check", data="{}").status_code == 403

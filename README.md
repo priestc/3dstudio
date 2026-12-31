@@ -7,6 +7,7 @@ to print each new revision, slices it, prints it on the Bambu Lab H2D, and count
 - **Revisions.** It checks each project's GitHub repo every minute. A new revision is offered on the page.
 - **Only what changed.** Parts whose shape has already been printed are left out. Tick them to print them again.
 - **Slicing.** Done with Bambu Studio's own command line and H2D profiles, with a Textured PEI plate and 0.4 mm nozzles.
+- **Pauses.** A part can stop the print to have a nut or magnet dropped in. The page says what to do, before and during the print.
 - **Printing.** Straight to the printer over the network. One spool per print.
 - **What's loaded.** It reads the AMS and spool holders from the printer, and links each slot to the spool with that material and colour. When
   several spools fit, or none, it asks which one it is.
@@ -66,7 +67,11 @@ name = "Cradle, fit D"
 file = "../../recording_cart/printed/stl/usb_test_cradle_d.stl"      # relative to this file, turned the way it prints
 count = 1
 since = 8                    # the revision it last changed in
+pauses = [{ at = 7.2, note = "Drop an M5 nut into the round pocket" }]      # optional
 ```
+
+`at` is in mm: the height of the first layer printed after the pause, as on the slider in Bambu Studio's preview. To seal in a nut, that is the first
+layer that covers its pocket. Everything on the plate waits, and the print goes on when Resume is pressed on the printer.
 
 List every part, also the unchanged ones. `since` tells 3D Studio what was printed before it knew the project; after that it goes by the
 shapes themselves. Run `3dstudio check` in the repo before committing.

@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
+from xml.sax.saxutils import quoteattr
 from pathlib import Path
 
 from . import db
@@ -69,8 +70,27 @@ def process_settings(s):
     return out
 
 
-def slice_parts(parts, settings, preset, color, nozzle, dest):
-    """Slice [(path, count)] on one plate into `dest`, a print-ready .gcode.3mf. nozzle: 1 left, 2 right.
+def _add_pauses(src, dest, pauses):
+    """The command line has no option for pauses, but obeys the ones saved in a project."""
+    at = {}
+    for z, note in pauses:
+        if note not in at.setdefault(z, []):
+            at[z].append(note)
+    layers = "".join(f'<layer top_z="{z:g}" type="1" extruder="1" color="" extra={quoteattr("; ".join(n))} gcode="M400 U1"/>\n' for z, n in sorted(at.items()))
+    with zipfile.ZipFile(src) as z, zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as o:
+        for i in z.infolist():
+            data = z.read(i)
+            if i.filename == "Metadata/project_settings.config":          # left empty by the command line, which then can't find a nozzle
+                data = json.dumps(json.loads(data) | {"extruder_nozzle_stats": ["Standard#1"] * 2, "extruder_nozzle_stats_new": ["Standard#1"] * 2})
+            o.writestr(i.filename, data)
+        o.writestr("Metadata/custom_gcode_per_layer.xml", f'<?xml version="1.0" encoding="utf-8"?>\n<custom_gcodes_per_layer>\n<plate>\n<plate_info id="1"/>\n{layers}'
+                   '<mode value="SingleExtruder"/>\n</plate>\n</custom_gcodes_per_layer>\n')
+    return len(at)
+
+
+def slice_parts(parts, settings, preset, color, nozzle, dest, pauses=()):
+    """Slice [(path, name, count)] on one plate into `dest`, a print-ready .gcode.3mf. nozzle: 1 left, 2 right.
+    pauses: [(height, what to do)], each before the layer that ends at that height.
     Returns {"grams", "seconds"}."""
     exe, folder = install()
     with tempfile.TemporaryDirectory() as tmp:
@@ -85,23 +105,34 @@ def slice_parts(parts, settings, preset, color, nozzle, dest):
                 f = tmp / f"{re.sub(r'[^A-Za-z0-9]+', '_', label)}{f'_{k + 1}' if count > 1 else ''}_{i}.stl"
                 shutil.copyfile(path, f)
                 files.append(str(f))
-        cmd = [str(exe), "--curr-bed-type", PLATE, "--load-settings", f"{tmp}/machine.json;{tmp}/process.json", "--load-filaments", f"{tmp}/filament.json",
-               "--filament-map-mode", "Manual", "--filament-map", str(nozzle), "--arrange", "1", "--slice", "0", "--outputdir", str(tmp), "--export-3mf", "out.gcode.3mf", *files]
+        base = [str(exe), "--curr-bed-type", PLATE, "--load-settings", f"{tmp}/machine.json;{tmp}/process.json", "--load-filaments", f"{tmp}/filament.json",
+               "--filament-map-mode", "Manual", "--filament-map", str(nozzle), "--outputdir", str(tmp)]
         env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
-        try:
-            r = subprocess.run(cmd, cwd=tmp, capture_output=True, text=True, errors="replace", timeout=900, env=env)
-        except subprocess.TimeoutExpired:
-            raise SliceError("Slicing took more than 15 minutes, so it was stopped") from None
-        res = json.loads((tmp / "result.json").read_text()) if (tmp / "result.json").exists() else {}
-        out = tmp / "out.gcode.3mf"
-        if r.returncode or res.get("return_code", 1) or not out.exists():
-            raise SliceError("Bambu Studio couldn't slice this: " + (res.get("error_string") or "\n".join((r.stderr or r.stdout).strip().splitlines()[-3:]) or f"exit code {r.returncode}"))
+
+        def bambu(out, *args):
+            (tmp / "result.json").unlink(missing_ok=True)
+            try:
+                r = subprocess.run([*base, "--export-3mf", out, *args], cwd=tmp, capture_output=True, text=True, errors="replace", timeout=900, env=env)
+            except subprocess.TimeoutExpired:
+                raise SliceError("Slicing took more than 15 minutes, so it was stopped") from None
+            res = json.loads((tmp / "result.json").read_text()) if (tmp / "result.json").exists() else {}
+            if r.returncode or res.get("return_code", 0 if "--slice" not in args else 1) or not (tmp / out).exists():
+                raise SliceError("Bambu Studio couldn't slice this: " + (res.get("error_string") or "\n".join((r.stderr or r.stdout).strip().splitlines()[-3:]) or f"exit code {r.returncode}"))
+            return res
+
+        out, stops = tmp / "out.gcode.3mf", 0
+        if pauses:                               # arrange them in a project, add the pauses, then slice that
+            bambu("plain.3mf", "--arrange", "1", *files)
+            stops = _add_pauses(tmp / "plain.3mf", tmp / "project.3mf", pauses)
+            res = bambu(out.name, "--slice", "0", str(tmp / "project.3mf"))
+        else:
+            res = bambu(out.name, "--arrange", "1", "--slice", "0", *files)
         if len(res.get("sliced_plates", [])) != 1:
             raise SliceError(f"These parts need {len(res.get('sliced_plates', []))} plates. Choose fewer, and print the rest after.")
-        return _finish(out, Path(dest), nozzle)
+        return _finish(out, Path(dest), nozzle, stops)
 
 
-def _finish(src, dest, nozzle):
+def _finish(src, dest, nozzle, stops=0):
     """Read the totals, and fill in the printer model, which the command line leaves empty."""
     with zipfile.ZipFile(src) as z:
         info = ET.fromstring(z.read("Metadata/slice_info.config"))
@@ -113,6 +144,9 @@ def _finish(src, dest, nozzle):
         seconds = float(meta["prediction"].get("value"))
         if not grams:
             raise SliceError("Bambu Studio made a file that uses no filament")
+        got = z.read("Metadata/plate_1.gcode").count(b"\n; PAUSE_PRINTING\nM400 U1")
+        if got != stops:
+            raise SliceError(f"Bambu Studio put {got} pauses in this print instead of {stops}")
         meta["printer_model_id"].set("value", MODEL)
         tmp = dest.with_suffix(".tmp")
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as o:

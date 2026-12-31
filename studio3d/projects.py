@@ -17,6 +17,7 @@ import numpy as np
 from . import db
 
 FOLDER = "3d_prints"
+FIRST_LAYER = 0.2                                # mm, in Bambu's 0.20 mm Standard
 log = logging.getLogger(__name__)
 lock = threading.Lock()
 
@@ -54,6 +55,23 @@ def shape_id(data):
     p = p[np.arange(len(p))[:, None], i].reshape(-1, 9)
     p = p[np.lexsort(p.T[::-1])]
     return hashlib.sha256(p.astype("<f4").tobytes()).hexdigest()
+
+
+def read_pauses(p, name, height, layer):
+    """A part's pauses, each at the top of the first layer printed after it: what Bambu Studio's slider shows."""
+    out = []
+    for q in p["pauses"] if isinstance(p["pauses"], list) else [None]:
+        at, note = (q.get("at"), str(q.get("note", "")).strip()) if isinstance(q, dict) else (None, "")
+        if type(at) not in (int, float) or not note:
+            raise ManifestError(f'{name}: each pause needs a height and what to do, such as {{ at = 7.2, note = "Drop the nut in" }}')
+        n = round((at - FIRST_LAYER) / layer)
+        if n < 1 or at > height + 0.01:
+            raise ManifestError(f"{name}: can't pause at {at:g} mm, as the part is {height:g} mm tall")
+        if abs(FIRST_LAYER + n * layer - at) > 0.01:
+            below = FIRST_LAYER + int((at - FIRST_LAYER) / layer) * layer
+            raise ManifestError(f"{name}: no layer ends at {at:g} mm. The nearest ones end at {below:g} and {below + layer:g} mm.")
+        out.append({"at": round(at, 3), "note": note, "layer": n + 1})
+    return sorted(out, key=lambda q: q["at"])
 
 
 def read_manifest(path, repo):
@@ -99,6 +117,9 @@ def read_manifest(path, repo):
         if type(count) is not int or not 1 <= count <= 200 or type(since) is not int or not 1 <= since <= rev:
             raise ManifestError(f"{name}: count and since must be whole numbers, and since no higher than revision")
         out["parts"].append({"name": name, "file": f.name, "sha": sha, "count": count, "since": since})
+        if "pauses" in p:
+            z = triangles(data)[:, :, 2]
+            out["parts"][-1]["pauses"] = read_pauses(p, name, round(float(z.max() - z.min()), 2), out["settings"].get("layer_height", 0.2))
     names = [p["name"] for p in out["parts"]]
     if len(set(names)) != len(names):
         raise ManifestError("two parts have the same name")
@@ -136,7 +157,7 @@ def scan(project):
         elif rev == old["revision"] and old["manifest"] != text:
             if [(p["name"], p["sha"]) for p in json.loads(old["manifest"])["parts"]] != [(p["name"], p["sha"]) for p in m["parts"]] and old["state"] != "new":
                 errors.append(f"{slug}: its parts changed, but it's still revision {rev}. Raise the number to offer it again.")
-            elif old["state"] == "new":
+            else:                                # notes, settings or pauses: also for when it's offered again
                 db.run("update revisions set manifest=?, commit_id=? where id=?", text, project["head"], old["id"])
         elif rev < old["revision"]:
             errors.append(f"{slug}: revision went back from {old['revision']} to {rev}")

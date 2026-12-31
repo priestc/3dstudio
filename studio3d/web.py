@@ -156,7 +156,8 @@ def slice_revision(i):
     title = f"{m['title']} r{r['revision']}"
     jid = db.run("insert into jobs(revision_id, title, parts, spool_id, slot, state, created) values(?,?,?,?,?,'slicing',?)", i, title, json.dumps(parts), spool["id"], spool["slot"], time.time())
     try:
-        got = slicer.slice_parts([(db.BLOBS / f"{p['sha']}.stl", p["name"], p["count"]) for p in parts], m["settings"], spool["preset"], spool["color"], nozzle, db.JOBS / f"{jid}.gcode.3mf")
+        got = slicer.slice_parts([(db.BLOBS / f"{p['sha']}.stl", p["name"], p["count"]) for p in parts], m["settings"], spool["preset"], spool["color"], nozzle, db.JOBS / f"{jid}.gcode.3mf",
+                                 [(q["at"], q["note"]) for p in parts for q in p.get("pauses", [])])
     except BaseException:
         db.run("delete from jobs where id=?", jid)
         raise
