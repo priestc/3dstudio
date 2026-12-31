@@ -212,6 +212,8 @@ class Printer:
             if not s["material"] or any(x["slot"] == str(s["id"]) for x in spools):
                 continue
             fit = [x for x in spools if not x["slot"] and same_filament(s["material"], x) and s["color"] and _apart(s["color"], x["color"]) < 90]
+            near = min((_apart(s["color"], x["color"]) for x in fit), default=0)
+            fit = [x for x in fit if _apart(s["color"], x["color"]) < near + 30]            # black isn't dark brown
             if len(fit) == 1:
                 db.run("update spools set slot=? where id=? and slot is null", str(s["id"]), fit[0]["id"])
 

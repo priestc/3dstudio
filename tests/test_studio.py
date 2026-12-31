@@ -172,6 +172,9 @@ def test_spools_are_matched_to_slots(http):
     assert http.post(f"/api/spools/{tpu}/slot", json={"slot": 99}).status_code == 400
     tray(0, "PETG", "E02020FF")
     assert unknown() == [0]
+    add("PETG black", "Generic PETG", "#1b1b1b"), add("PETG coffee brown", "Generic PETG", "#4d3224")
+    tray(3, "PETG", "161616FF")
+    assert where()["PETG black"] == "3" and where()["PETG coffee brown"] is None
 
 
 def test_external_and_refusals(http, tmp_path):
