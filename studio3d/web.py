@@ -4,10 +4,11 @@ import logging
 import re
 import threading
 import time
+from urllib.parse import quote
 
-from flask import Flask, abort, jsonify, request, send_file
+from flask import Flask, abort, jsonify, redirect, request, send_file
 
-from . import db, projects, slicer
+from . import db, projects, purchases, slicer
 from .printer import Printer, PrinterError, discover
 
 log = logging.getLogger(__name__)
@@ -23,6 +24,7 @@ class Problem(Exception):
 @app.errorhandler(Problem)
 @app.errorhandler(PrinterError)
 @app.errorhandler(slicer.SliceError)
+@app.errorhandler(purchases.HomeError)
 @app.errorhandler(ValueError)
 def problem(e):
     return jsonify(error=str(e)), 400
@@ -71,7 +73,7 @@ def state():
     jobs = db.rows("select j.*, s.name as spool, s.color from jobs j left join spools s on s.id = j.spool_id where j.state != 'sliced' order by j.id desc limit 40")
     month = db.row("select coalesce(sum(grams), 0) as g from usage where at > ? and job_id is not null", time.time() - 30 * 86400)["g"]
     return jsonify(revisions=revs, jobs=jobs, spools=db.spools(), month_g=round(month), printer=printer.status(), presets=slicer.presets(),
-                   projects=db.rows("select * from projects order by name"), settings={"ip": db.setting("ip", ""), "serial": db.setting("serial", ""), "code_set": bool(db.setting("code"))})
+                   projects=db.rows("select * from projects order by name"), home=bool(db.setting("home_key")), settings={"ip": db.setting("ip", ""), "serial": db.setting("serial", ""), "code_set": bool(db.setting("code"))})
 
 
 @app.get("/api/parts/<sha>.stl")
@@ -220,7 +222,7 @@ def spool_fields(d):
     slot = str(d.get("slot") or "") or None
     if slot and not slot.isdigit():
         raise Problem("Unknown slot")
-    return name, next(m for m in ("PETG", "PLA", "TPU") if m in preset), preset, color, slot
+    return name, next(m for m in ("PETG", "PLA", "TPU", "ASA", "ABS", "PA") if m in preset), preset, color, slot
 
 
 @app.post("/api/spools")
@@ -251,6 +253,53 @@ def edit_spool(i):
 def drop_spool(i):
     need("spools", i)
     db.run("update spools set archived=1, slot=null where id=?", i)
+    return jsonify(ok=True)
+
+
+# ---- filament bought, from smart-home
+@app.get("/home/connect")
+def home_connect():
+    return redirect(purchases.connect_url(f"{request.scheme}://{request.host}/home/back"))
+
+
+@app.get("/home/back")
+def home_back():
+    """smart-home sends the browser here with a one-time code."""
+    try:
+        purchases.finish(request.args.get("state"), request.args.get("code"))
+    except purchases.HomeError as e:
+        return redirect("/#problem=" + quote(str(e)))
+    return redirect("/#bought")
+
+
+@app.get("/api/bought")
+def list_bought():
+    if not db.setting("home_key"):
+        raise Problem("Connect smart-home first")
+    return jsonify(spools=purchases.bought())
+
+
+@app.post("/api/bought")
+def take_bought():
+    """Add the chosen spools, and leave out the ones that are used up from now on."""
+    known = {s["key"]: s for s in purchases.bought()}
+    add, gone = request.json.get("add") or {}, request.json.get("gone") or []
+    if any(k not in known for k in [*add, *gone]):
+        raise Problem("The list has changed. Open it again.")
+    left = {k: number(v, known[k]["name"], 1, 20000) for k, v in add.items()}
+    with db.connect() as c:
+        for k, g in left.items():
+            s = known[k]
+            name, material, preset, color, _ = spool_fields(s)
+            sid = c.execute("insert into spools(name, material, preset, color, net_g, added) values(?,?,?,?,?,?)", (name, material, preset, color, g, time.time())).lastrowid
+            c.execute("insert into bought values(?,?)", (k, sid))
+        c.executemany("insert into bought values(?, null)", [(k,) for k in gone if k not in left])
+    return jsonify(ok=True)
+
+
+@app.post("/api/home/disconnect")
+def home_disconnect():
+    purchases.disconnect()
     return jsonify(ok=True)
 
 

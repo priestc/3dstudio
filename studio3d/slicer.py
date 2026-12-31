@@ -14,7 +14,7 @@ from . import db
 
 MACHINE, PROCESS, MODEL = "Bambu Lab H2D 0.4 nozzle", "0.20mm Standard @BBL H2D", "O1D"
 PLATE = "Textured PEI Plate"
-PRESETS = ["Generic PETG", "Generic PETG HF", "Generic PLA", "Generic PLA High Speed", "Generic PLA Silk", "Generic PLA-CF", "Generic PETG-CF", "Generic TPU", "Generic TPU for AMS",
+PRESETS = ["Generic PETG", "Generic PETG HF", "Generic PLA", "Generic PLA High Speed", "Generic PLA Silk", "Generic PLA-CF", "Generic PETG-CF", "Generic TPU", "Generic TPU for AMS", "Generic ASA", "Generic ABS", "Generic PA", "eSUN PLA+",
            "Bambu PLA Basic", "Bambu PLA Matte", "Bambu PLA Wood", "Bambu PETG Basic", "Bambu PETG HF", "Bambu TPU 95A HF"]
 
 

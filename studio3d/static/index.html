@@ -37,6 +37,8 @@ input[type=color]{padding:3px}
 .spools{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
 .spool{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;display:flex;gap:14px;align-items:center;text-align:left;width:100%}
 .spool svg{width:64px;flex:none}
+dialog.wide{width:min(720px,calc(100vw - 32px))}.buy{border-top:1px solid var(--line);padding-top:12px}.buy .row{min-height:44px;flex-wrap:nowrap}.buy .row label{display:flex;gap:10px;align-items:center;flex:1;min-width:0}.buy input[type=number]{width:92px;flex:none}
+#boughterr:empty{display:none}
 table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:9px 12px 9px 0;border-bottom:1px solid var(--line);vertical-align:top}th{font-weight:500;color:var(--soft);font-size:14px}.n{text-align:right;white-space:nowrap}
 .scroll{overflow-x:auto}
 dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);padding:24px;width:min(480px,calc(100vw - 32px))}
@@ -50,7 +52,7 @@ p{margin:6px 0;max-width:70ch;white-space:pre-line}
 <header><div><h1>3D Studio</h1><div id="printer" aria-live="polite"></div><button id="settings">Settings</button></div></header>
 <main>
 <section><h2>Ready to print</h2><div id="new"></div></section>
-<section><div class="row"><h2>Filament</h2><span class="soft small" id="month"></span><button class="push" id="addspool">Add a spool</button></div><div class="spools" id="spools"></div></section>
+<section><div class="row"><h2>Filament</h2><span class="soft small" id="month"></span><button class="push" id="bought"></button><button id="addspool">Add a spool</button></div><p class="hot small" id="boughterr" role="alert"></p><div class="spools" id="spools"></div></section>
 <section><h2>Prints</h2><div id="jobs" class="scroll"></div></section>
 <section><div class="row"><h2>Projects</h2><button class="push" id="check">Check for revisions now</button><button id="addproject">Install a project</button></div><div id="projects"></div></section>
 <section id="older" style="margin-bottom:60px"></section>
@@ -117,6 +119,7 @@ function draw(){
  const nw=S.revisions.filter(r=>r.state=='new')
  document.title=(nw.length?`(${nw.length}) `:'')+'3D Studio'
  if(put('#new',nw.map(card).join('')||`<p class="soft">${S.projects.length?'Nothing new. A revision shows up here within a minute of being pushed to GitHub.':'Install a project below to see its prints here.'}</p>`))drawPics()
+ put('#bought',S.home?`Add from purchases${B?.length?` (${B.length})`:''}`:'Get my purchases from smart-home')
  put('#month',`${S.month_g} g used in the last 30 days`)
  put('#spools',S.spools.map(s=>`<button class="spool" data-spool-id="${s.id}" aria-label="Edit ${esc(s.name)}">${ring(s)}<span><strong>${esc(s.name)}</strong><br>${g(s.left_g)} left<br><span class="soft small">${esc(slotName(s.slot))}</span></span></button>`).join('')||'<p class="soft">No spools yet.</p>')
  put('#jobs',S.jobs.length?`<table><tr><th>Print<th>Filament<th class="n">Used<th>Ended<th></tr>${S.jobs.map(j=>`<tr><td><strong>${esc(j.title)}</strong><br><span class="small ${j.state=='failed'?'hot':'soft'}">${{slicing:'Slicing',sending:'Sending to the printer',printing:`Printing, ${j.progress}%`,finished:'Finished',failed:'Failed'}[j.state]}${j.message?'. '+esc(j.message):''}</span><td>${j.spool?`<span class="dot" style="background:${esc(j.color)}"></span>${esc(j.spool)}`:'<span class="soft">not set</span>'}<td class="n">${j.ended?g(j.used_g):`${g(j.est_g)} planned`}<td class="soft small">${j.ended?when(j.ended):''}<td>${j.ended?`<button class="plain" data-use="${j.id}">Correct</button>`:''}</tr>`).join('')}</table>`:'<p class="soft">Nothing printed yet.</p>')
@@ -137,11 +140,22 @@ $('#new').onclick=e=>{const b=e.target.closest('[data-do]');if(!b)return;const i
  if(d=='slice'){busy[id]=true;draw();act(null,async()=>{try{plans={};plans[id]=await api('POST',`/api/revisions/${id}/slice`,{parts:c.parts,spool:c.spool})}finally{delete busy[id];last['#new']=null;draw()}})}
  else if(d=='print')act(b,async()=>{await api('POST',`/api/jobs/${plans[id].id}/print`,{bed_clear:c.clear});delete plans[id];c.clear=false})
  else act(b,()=>api('POST',`/api/revisions/${id}/state`,{state:d}))}
-const dlg=$('#dlg'),ask=(title,body,go,ok='Save')=>{dlg.innerHTML=`<form method="dialog"><h3>${title}</h3>${body}<p class="hot small" role="alert"></p><div class="row"><button class="go" value="ok">${ok}</button><button type="button" data-close>Cancel</button></div></form>`
+const dlg=$('#dlg'),ask=(title,body,go,ok='Save')=>{dlg.className='';dlg.innerHTML=`<form method="dialog"><h3>${title}</h3>${body}<p class="hot small" role="alert"></p><div class="row"><button class="go" value="ok">${ok}</button><button type="button" data-close>Cancel</button></div></form>`
  const f=dlg.querySelector('form');dlg.querySelector('[data-close]').onclick=()=>dlg.close();f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector('.go');b.disabled=true;try{await go(Object.fromEntries(new FormData(f)));dlg.close();await load(true)}catch(x){f.querySelector('[role=alert]').textContent=x.message}finally{b.disabled=false}};dlg.showModal();return f}
 const opts=(l,v)=>l.map(([k,t])=>`<option value="${esc(k)}" ${k==(v??'')?'selected':''}>${esc(t)}</option>`).join('')
 function spoolForm(s){const was=s?.left_g,f=ask(s?`Edit ${esc(s.name)}`:'Add a spool',`<label>Name<input name="name" required value="${esc(s?.name)}" placeholder="SUNLU PETG, walnut brown"></label><label>Type<select name="preset">${opts(S.presets.map(p=>[p,p]),s?.preset)}</select></label><label>Colour<input type="color" name="color" value="${esc(s?.color??'#7a4a2b')}"></label><label>Grams left, without the spool itself<input name="left" type="number" step="any" min="0" required value="${s?.left_g??1000}"></label><label>Loaded in<select name="slot">${opts([['','Not loaded'],...S.printer.slots.map(x=>[x.id,x.name+(x.material?` (${x.material})`:'')])],s?.slot)}</select></label>${s?'<button type="button" class="plain" data-del style="justify-self:start">Spool is used up, remove it</button>':''}`,d=>api(s?'PUT':'POST','/api/spools'+(s?'/'+s.id:''),{...d,was}),s?'Save':'Add spool')
  if(s)f.querySelector('[data-del]').onclick=()=>{dlg.close();act(null,()=>api('DELETE',`/api/spools/${s.id}`))}}
+let B=null
+async function loadBought(){if(!S?.home)return;try{B=(await api('GET','/api/bought')).spools;$('#boughterr').textContent=''}catch(e){B=null;$('#boughterr').textContent=e.message;return load()}draw()}
+function boughtForm(){const by=Map.groupBy(B,s=>s.product+s.date)
+ const f=ask('Filament you bought',`<p class="soft small">From smart-home. Tick the spools you still have, and correct the grams of the ones you've used.</p>${[...by.values()].map((l,i)=>`<div class="buy"><div class="soft small">${esc(l[0].date)}, ${esc(l[0].store)}: ${esc(l[0].product.length>110?l[0].product.slice(0,108)+'…':l[0].product)}</div>${l.length>4?`<label class="check small"><input type="checkbox" data-all="${i}">Tick all ${l.length}</label>`:''}${l.map(s=>`<div class="row"><label><input type="checkbox" name="t" value="${s.key}" data-g="${i}"><span><span class="dot" style="background:${esc(s.color)}"></span>${esc(s.name)}${s.unsure.length?` <span class="hot small">${esc(s.unsure.join(' and '))} not known</span>`:''}</span></label><input type="number" min="1" step="any" value="${s.left}" data-k="${s.key}" aria-label="Grams left of ${esc(s.name)}"><span class="soft small">g</span></div>`).join('')}</div>`).join('')||'<p>Every spool you bought is on the page already, or used up.</p>'}
+  ${B.length?`<label class="check buy"><input type="checkbox" name="rest">The ones I didn't tick are used up. Don't show them again.</label>`:''}<button type="button" class="plain" data-off style="justify-self:start">Disconnect smart-home</button>`,
+  async()=>{const add={},gone=[],rest=f.rest?.checked;f.querySelectorAll('[name=t]').forEach(t=>{if(t.checked)add[t.value]=f.querySelector(`[data-k="${t.value}"]`).value;else if(rest)gone.push(t.value)})
+   if(!Object.keys(add).length&&!gone.length)throw Error('Tick at least one spool');await api('POST','/api/bought',{add,gone});loadBought()},'Add ticked spools')
+ if(!B.length)f.querySelector('.go').hidden=true
+ dlg.className='wide';f.oninput=e=>{const d=e.target.dataset;if(d.all)f.querySelectorAll(`[data-g="${d.all}"]`).forEach(x=>x.checked=e.target.checked);if(d.k)f.querySelector(`[value="${d.k}"]`).checked=true}
+ f.querySelector('[data-off]').onclick=()=>{dlg.close();B=null;act(null,()=>api('POST','/api/home/disconnect'))}}
+$('#bought').onclick=async e=>{if(!S.home)return location.href='/home/connect';if(!B){e.target.disabled=true;await loadBought();e.target.disabled=false}if(B)boughtForm()}
 $('#addspool').onclick=()=>spoolForm()
 $('#spools').onclick=e=>{const b=e.target.closest('[data-spool-id]');if(b)spoolForm(S.spools.find(s=>s.id==b.dataset.spoolId))}
 $('#jobs').onclick=e=>{const b=e.target.closest('[data-use]');if(!b)return;const j=S.jobs.find(x=>x.id==b.dataset.use);if(!S.spools.length)return say('Add a spool first.');ask(`Filament used by ${esc(j.title)}`,`<label>Spool<select name="spool">${opts(S.spools.map(s=>[s.id,s.name]),j.spool_id)}</select></label><label>Grams<input name="grams" type="number" step="any" min="0" required value="${j.used_g??''}"></label>`,d=>api('POST',`/api/jobs/${j.id}/usage`,d))}
@@ -151,5 +165,5 @@ $('#check').onclick=e=>act(e.target,()=>api('POST','/api/projects/check'))
 $('#older').onclick=e=>{const b=e.target.closest('[data-again]');if(b)act(b,()=>api('POST',`/api/revisions/${b.dataset.again}/state`,{state:'new'}))}
 $('#settings').onclick=()=>{const s=S.settings,f=ask('Printer',`<label>Address<input name="ip" required value="${esc(s.ip)}"></label><label>Serial number<input name="serial" required value="${esc(s.serial)}"></label><button type="button" data-find style="justify-self:start">Find the printer</button><label>Access code<input name="code" type="password" autocomplete="off" placeholder="${s.code_set?'saved, leave empty to keep it':''}" ${s.code_set?'':'required'}></label><p class="soft small">On the printer, open Settings, LAN Only Mode. Copy the access code from there and turn on Developer Mode.</p>`,d=>api('POST','/api/settings',d))
  f.querySelector('[data-find]').onclick=async e=>{const b=e.target;b.disabled=true;b.textContent='Listening…';try{const p=await api('POST','/api/printer/find');f.ip.value=p.ip;f.serial.value=p.serial}catch(x){f.querySelector('[role=alert]').textContent=x.message}b.disabled=false;b.textContent='Find the printer'}}
-load();setInterval(()=>{if(!document.hidden)load()},3000);document.onvisibilitychange=()=>document.hidden||load()
+load().then(async()=>{const[k,v]=location.hash.slice(1).split('=');if(k)history.replaceState(null,'','/');if(k=='problem')say(decodeURIComponent(v));await loadBought();if(k=='bought'&&B)boughtForm()});setInterval(loadBought,36e5);setInterval(()=>{if(!document.hidden)load()},3000);document.onvisibilitychange=()=>document.hidden||load()
 </script></body></html>

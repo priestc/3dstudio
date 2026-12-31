@@ -10,6 +10,12 @@ to print each new revision, slices it, prints it on the Bambu Lab H2D, and count
 - **Filament.** Each finished print's sliced weight comes off its spool. A stopped print counts for the share of its time that ran, which
   is an estimate; press Correct to change it. Prints started from Bambu Studio are listed too, with their grams to be filled in.
 
+## Filament from smart-home
+
+Under Filament, "Get my purchases from smart-home" asks smart-home for access. After you press Grant access there, it gives 3D Studio
+its own key, which can only read filament purchases. Each spool bought is then listed, with its material, colour and weight worked out from
+the product name: tick the ones you still have. Colours are approximate; press a spool to change it. Revoke the key at `smart-home.lan/apps`.
+
 ## Adding prints to a project
 
 Put a folder per print in `3d_prints/`, each with a `print.toml`. The STL files can be anywhere in the repo.

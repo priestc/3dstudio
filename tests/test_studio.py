@@ -10,7 +10,7 @@ import zipfile
 os.environ["STUDIO3D_HOME"] = tempfile.mkdtemp()
 import pytest
 
-from studio3d import db, printer as pr, projects, slicer, web
+from studio3d import db, printer as pr, projects, purchases, slicer, web
 
 SER = "0123"
 IDLE = {"command": "push_status", "gcode_state": "IDLE", "subtask_name": "old", "fun": "0", "ams": {"ams": [
@@ -199,3 +199,32 @@ def test_other_sites_cannot_post(http):
     assert http.post("/api/projects/check", json={}, headers={"Origin": "http://evil.example"}).status_code == 403
     assert http.post("/api/projects/check", data="{}").status_code == 403
     assert http.post("/api/projects/check", json={}, headers={"Origin": "http://localhost"}).status_code == 200
+
+
+@pytest.mark.parametrize("name, want", [
+    ("ACME PETG Filament 1.75mm Black 1KG, 3D Printer Filament, 1kg Spool(2.2lbs)", [("Generic PETG", "#1b1b1b", 1000)]),
+    ("SUNLU High Speed PETG Filament Bundle, 2kg in Total, 1kg per Spool, 2 Pack, Blue+Red", [("Generic PETG HF", "#1f5fae", 1000), ("Generic PETG HF", "#c1272d", 1000)]),
+    ("SUNLU Refill PETG, reusable spools, 1kg per Spool, 4 Pack, 4 Colors, Ivory+Dark Brown+Army Green+Copper", [("Generic PETG", c, 1000) for c in ("#ece4cd", "#452d20", "#5b6040", "#b0683a")]),
+    ("ACME PLA Filament 8 Color Bundle, 0.25kg per Spool, 2kg in Total, 8 Pack. (6 Solid Colors)", [("Generic PLA", "#9a9a9a", 250)] * 8),
+    ("ACME PLA Filament 2 Pack Black, 2kg total", [("Generic PLA", "#1b1b1b", 1000)] * 2),
+    ("eSUN PLA+ Filament, PLA Plus, Accuracy +/- 0.03mm, 1KG Spool, Dark Yellow", [("eSUN PLA+", "#d9a313", 1000)]),
+    ("ACME Carbon Fiber PLA, PLA-CF Strong, Black, 1kg", [("Generic PLA-CF", "#1b1b1b", 1000)]), ("Easy PA Filament Nylon 6+66, PC Spool, 1KG, White", [("Generic PA", "#f4f4f1", 1000)]),
+    ("95A TPU Transparent Green Filament, 0.5kg", [("Generic TPU", "#7cc79a", 500)]), ("Garden hose, 1kg", [])])
+def test_product_names(name, want):
+    got = purchases.spools(name)
+    assert [(s["preset"], s["color"], s["left"]) for s in got] == want and all(s["preset"] in slicer.PRESETS for s in got)
+
+
+def test_bought(http, monkeypatch):
+    buy = [{"name": "ACME PETG Filament 1kg per Spool, 2 Pack, Blue+Red", "date": "2026-01-02", "store": "Shop", "quantity": 1}, {"name": "ACME PLA Filament, 1kg, Black", "date": "2026-01-01", "store": "Shop", "quantity": 2}]
+    monkeypatch.setattr(purchases, "call", lambda *a, **k: {"purchases": buy})
+    assert http.get("/api/bought").status_code == 400
+    db.set_setting("home_key", "k")
+    got = http.get("/api/bought").json["spools"]
+    assert len({s["key"] for s in got}) == 4 and "home_key" not in http.get("/api/state").get_data(as_text=True)
+    assert http.post("/api/bought", json={"add": {got[0]["key"]: 640}, "gone": [got[1]["key"]]}).status_code == 200
+    assert [(s["name"], s["left_g"], s["material"]) for s in db.spools()] == [("PETG blue", 640, "PETG")]
+    buy.reverse()                                                    # keys don't depend on the order, nor on smart-home's own numbers
+    assert [s["key"] for s in http.get("/api/bought").json["spools"]] == [s["key"] for s in got[2:]]
+    assert http.post("/api/bought", json={"add": {got[0]["key"]: 1000}}).status_code == 400            # never twice
+    assert http.post("/api/bought", json={"add": {got[2]["key"]: "x"}}).status_code == 400 and len(db.spools()) == 1

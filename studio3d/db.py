@@ -18,6 +18,7 @@ create table if not exists jobs(id integer primary key, revision_id integer, tit
   state text, progress real default 0, message text, created real, started real, ended real, used_g real, subtask text);
 create table if not exists usage(id integer primary key, spool_id integer, job_id integer unique, grams real, note text, at real);
 create table if not exists have(project_id integer, slug text, sha text, primary key(project_id, slug, sha));
+create table if not exists bought(key text primary key, spool_id integer);
 create table if not exists settings(key text primary key, value text);
 """
 
