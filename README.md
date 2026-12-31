@@ -18,6 +18,11 @@ Under Filament, "Get my purchases from smart-home" asks smart-home for access. A
 its own key, which can only read filament purchases. Each spool bought is then listed, with its material, colour and weight worked out from
 the product name: tick the ones you still have. Colours are approximate; press a spool to change it. Revoke the key at `smart-home.lan/apps`.
 
+### What a print costs
+
+"Get prices from smart-home" asks for one more key, which can read what the filament cost, before tax. A pack's price is shared between its spools,
+and each print then shows the cost of its filament, before printing and after. Prices can also be typed in per spool. Electricity isn't counted.
+
 ## Inventory
 
 Things that can go into a print, such as magnets, inserts, nuts and circuit boards: every product in smart-home's **Projects** zone except filament.

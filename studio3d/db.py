@@ -43,6 +43,10 @@ def init():
     with connect() as c:
         c.execute("pragma journal_mode=wal")
         c.executescript(SCHEMA)
+        have = {r["name"] for r in c.execute("pragma table_info(spools)")}
+        for col in ("price", "full_g"):          # what a full spool cost, and how much was on it
+            if col not in have:
+                c.execute(f"alter table spools add column {col} real")
         # work that a restart cut short
         cut = [r["id"] for r in c.execute("select id from jobs where state='sending'")]
         c.execute("delete from jobs where state='slicing'")

@@ -70,10 +70,11 @@ def state():
     revs = db.rows("select r.*, p.name as project from revisions r join projects p on p.id = r.project_id order by r.found desc, r.id desc limit 60")
     for r in revs:
         r["manifest"] = projects.needed(r)
-    jobs = db.rows("select j.*, s.name as spool, s.color from jobs j left join spools s on s.id = j.spool_id where j.state != 'sliced' order by j.id desc limit 40")
-    month = db.row("select coalesce(sum(grams), 0) as g from usage where at > ? and job_id is not null", time.time() - 30 * 86400)["g"]
-    return jsonify(revisions=revs, jobs=jobs, spools=db.spools(), month_g=round(month), printer=printer.status(), unknown=printer.unknown(), presets=slicer.presets(),
-                   projects=db.rows("select * from projects order by name"), home=bool(db.setting("home_key")), home_projects=bool(db.setting("home_projects_key")), settings={"ip": db.setting("ip", ""), "serial": db.setting("serial", ""), "code_set": bool(db.setting("code"))})
+    jobs = db.rows("select j.*, s.name as spool, s.color, coalesce(j.used_g, j.est_g) * s.price / s.full_g as cost from jobs j left join spools s on s.id = j.spool_id where j.state != 'sliced' order by j.id desc limit 40")
+    month = db.row("""select coalesce(sum(u.grams), 0) as g, coalesce(sum(u.grams * s.price / s.full_g), 0) as cost, coalesce(sum(case when s.price is null then u.grams end), 0) as unpriced
+                      from usage u left join spools s on s.id = u.spool_id where u.at > ? and u.job_id is not null""", time.time() - 30 * 86400)
+    return jsonify(revisions=revs, jobs=jobs, spools=db.spools(), month_g=round(month["g"]), month_cost=month["cost"], month_unpriced=round(month["unpriced"]), printer=printer.status(), unknown=printer.unknown(), presets=slicer.presets(),
+                   projects=db.rows("select * from projects order by name"), home=bool(db.setting("home_key")), home_prices=bool(db.setting("home_prices_key")), home_projects=bool(db.setting("home_projects_key")), settings={"ip": db.setting("ip", ""), "serial": db.setting("serial", ""), "code_set": bool(db.setting("code"))})
 
 
 @app.get("/api/parts/<sha>.stl")
@@ -145,7 +146,7 @@ def slice_revision(i):
         db.run("delete from jobs where id=?", jid)
         raise
     db.run("update jobs set est_g=?, est_s=?, nozzle=?, state='sliced' where id=?", got["grams"], got["seconds"], nozzle, jid)
-    return jsonify(id=jid, left=spool["left_g"], **got)
+    return jsonify(id=jid, left=spool["left_g"], cost=got["grams"] * spool["price"] / spool["full_g"] if spool["price"] is not None else None, **got)
 
 
 # ---- jobs
@@ -225,13 +226,20 @@ def spool_fields(d):
     return name, next(m for m in ("PETG", "PLA", "TPU", "ASA", "ABS", "PA") if m in preset), preset, color, slot
 
 
+def spool_price(d):
+    """(price, grams) of a full spool, or neither when the price isn't known."""
+    if str(d.get("price") if d.get("price") is not None else "").strip() == "":
+        return None, None
+    return number(d["price"], "Price", 0, 10000), number(d.get("full_g") or 1000, "Weight of a full spool", 1, 20000)
+
+
 @app.post("/api/spools")
 def add_spool():
     name, material, preset, color, slot = spool_fields(request.json)
-    left = number(request.json.get("left"), "Grams left", 1, 20000)
+    left, price = number(request.json.get("left"), "Grams left", 1, 20000), spool_price(request.json)
     if slot:
         db.run("update spools set slot=null where slot=?", slot)
-    return jsonify(id=db.run("insert into spools(name, material, preset, color, net_g, slot, added) values(?,?,?,?,?,?,?)", name, material, preset, color, left, slot, time.time()))
+    return jsonify(id=db.run("insert into spools(name, material, preset, color, net_g, slot, added, price, full_g) values(?,?,?,?,?,?,?,?,?)", name, material, preset, color, left, slot, time.time(), *price))
 
 
 @app.put("/api/spools/<int:i>")
@@ -244,6 +252,8 @@ def edit_spool(i):
         if slot:
             c.execute("update spools set slot=null where slot=? and id!=?", (slot, i))
         c.execute("update spools set name=?, material=?, preset=?, color=?, slot=? where id=?", (name, material, preset, color, slot, i))
+        if "price" in request.json:
+            c.execute("update spools set price=?, full_g=? where id=?", (*spool_price(request.json), i))
         if abs(was - left) > 0.05:
             c.execute("insert into usage(spool_id, grams, note, at) values(?,?,?,?)", (i, was - left, "corrected by hand", time.time()))
     return jsonify(ok=True)
@@ -288,11 +298,18 @@ def home_back():
         got = purchases.finish(request.args.get("state"), request.args.get("code"))
     except purchases.HomeError as e:
         return redirect("/#problem=" + quote(str(e)))
+    if got == "filament_prices":
+        try:
+            purchases.price_spools()
+        except purchases.HomeError as e:
+            return redirect("/#problem=" + quote(str(e)))
+        return redirect("/#prices")
     return redirect("/#bought" if got == "filament" else "/#inventory")
 
 
 @app.get("/api/bought")
 def list_bought():
+    purchases.price_spools()                     # for spools added since
     return jsonify(spools=purchases.bought())
 
 

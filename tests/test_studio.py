@@ -260,6 +260,38 @@ def test_bought(http, monkeypatch):
     assert http.post("/api/bought", json={"add": {got[2]["key"]: "x"}}).status_code == 400 and len(db.spools()) == 1
 
 
+def test_costs(http, monkeypatch, tmp_path):
+    buy = [{"name": "ACME PLA Filament 1kg per Spool, 2 Pack, Black+White", "date": "2026-01-02", "store": "Shop", "quantity": 1, "price": 24.0}]
+    asked = []
+    monkeypatch.setattr(purchases, "call", lambda path, *a, **k: asked.append((path, k["scope"])) or {"purchases": [dict(b) if "prices" in path else {x: b[x] for x in b if x != "price"} for b in buy]})
+    db.set_setting("home_key", "k")
+    got = http.get("/api/bought").json["spools"]
+    http.post("/api/bought", json={"add": {got[0]["key"]: 500}})                        # half used before it was added
+    http.get("/api/bought")
+    assert db.spools()[0]["price"] is None and not any("prices" in p for p, _ in asked)  # not without its own key
+    db.set_setting("home_prices_key", "p")
+    http.get("/api/bought")
+    s = db.spools()[0]
+    assert (s["price"], s["full_g"], s["left_g"]) == (12, 1000, 500) and ("/api/apps/filament-prices", "filament_prices") in asked
+    edit = {"name": s["name"], "preset": s["preset"], "color": s["color"], "left": 500, "was": 500, "slot": "0"}
+    assert http.put(f"/api/spools/{s['id']}", json=edit).status_code == 200 and db.spools()[0]["price"] == 12
+    repo = Repo(tmp_path / "proj")
+    repo.push(1, {"a": (box(20, 20, 5), 1)})
+    http.post("/api/projects", json={"url": f"file://{repo.path}"})
+    plan, cmd = printing(http)
+    assert plan["cost"] == pytest.approx(plan["grams"] * .012)
+    web.printer.report({"gcode_state": "FINISH", "subtask_name": cmd["subtask_name"]})
+    st = http.get("/api/state").json
+    assert st["jobs"][0]["cost"] == pytest.approx(plan["cost"]) == st["month_cost"] and st["month_unpriced"] == 0
+    http.put(f"/api/spools/{s['id']}", json=edit | {"left": 490, "was": 490, "price": "20", "full_g": "800"})
+    assert db.spools()[0]["price"] == 20
+    http.get("/api/bought")
+    assert db.spools()[0]["price"] == 20                                                # typed in: left alone
+    assert http.put(f"/api/spools/{s['id']}", json=edit | {"price": "x"}).status_code == 400
+    free = http.post("/api/spools", json={"name": "y", "preset": "Generic PLA", "color": "#000000", "left": 100}).json["id"]
+    assert db.row("select price from spools where id=?", free)["price"] is None
+
+
 @pytest.mark.parametrize("name, quantities, want", [
     ("Strong Disc Magnets (5x2-50pcs)", [50], 50), ("Strong Disc Magnets (5x2-50pcs)", [2], 100), ("1/2/3/4 PCS Smart Plug 15A (3PCS Smart Plug)", [1], 3),
     ("30PCS, M3xL3xOD5 Brass Insert Nut", [1, 1], 60), ("Hook and Loop Fasteners, 5/8\", Pack of 15, White", [1], 15), ("Hex Nut 12 Count", [1], 12),

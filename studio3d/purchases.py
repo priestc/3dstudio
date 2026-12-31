@@ -13,7 +13,7 @@ from urllib.parse import urlencode
 from . import db
 
 URL = "http://smart-home.lan"
-KEYS = {"filament": "home_key", "projects": "home_projects_key"}            # what smart-home can give access to, and the setting its key is in
+KEYS = {"filament": "home_key", "filament_prices": "home_prices_key", "projects": "home_projects_key"}            # what smart-home can give access to, and the setting its key is in
 
 # What a colour name roughly looks like. Only a start: the real one can be set per spool.
 COLORS = {
@@ -158,14 +158,32 @@ def disconnect(scope):
             db.set_setting(KEYS[scope], "")
 
 
+def _lines(got):
+    """(key, purchase, spool, spools in that purchase) for every spool in smart-home's list. The keys are the same for either kind of access."""
+    seen = Counter()
+    for p in got:
+        pid = hashlib.sha256(f"{p['date']}|{p['name']}".encode()).hexdigest()[:16]
+        l = spools(p["name"], p["quantity"]) or [{"name": p["name"][:60], "preset": "Generic PLA", "color": "#9a9a9a", "left": 1000, "unsure": ["type", "colour", "weight"]}]
+        for s in l:
+            yield f"{pid}-{seen[pid]}", p, s, len(l)
+            seen[pid] += 1
+
+
+def price_spools():
+    """Fill in what the spools cost, where that isn't known yet. A pack's price is shared between its spools."""
+    if not db.setting(KEYS["filament_prices"]):
+        return
+    want = {r["key"]: r["spool_id"] for r in db.rows("select b.key, b.spool_id from bought b join spools s on s.id = b.spool_id where s.price is null")}
+    if not want:
+        return
+    for key, p, s, n in _lines(call("/api/apps/filament-prices", scope="filament_prices")["purchases"]):
+        if key in want and p["price"] > 0:
+            # by the weight it was sold with: some had been used before they were added here
+            db.run("update spools set price=?, full_g=? where id=? and price is null", round(p["price"] / n, 2), s["left"], want[key])
+
+
 def bought():
     """Every spool bought that isn't on the page yet, or said to be used up: newest first."""
-    done, seen, out = {r["key"] for r in db.rows("select key from bought")}, Counter(), []
-    for p in call("/api/apps/filament", scope="filament")["purchases"]:
-        pid = hashlib.sha256(f"{p['date']}|{p['name']}".encode()).hexdigest()[:16]
-        for s in spools(p["name"], p["quantity"]) or [{"name": p["name"][:60], "preset": "Generic PLA", "color": "#9a9a9a", "left": 1000, "unsure": ["type", "colour", "weight"]}]:
-            key = f"{pid}-{seen[pid]}"
-            seen[pid] += 1
-            if key not in done:
-                out.append(s | {"key": key, "product": p["name"], "date": p["date"], "store": p["store"]})
-    return out
+    done = {r["key"] for r in db.rows("select key from bought")}
+    return [s | {"key": key, "product": p["name"], "date": p["date"], "store": p["store"]}
+            for key, p, s, _ in _lines(call("/api/apps/filament", scope="filament")["purchases"]) if key not in done]
