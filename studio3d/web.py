@@ -76,7 +76,7 @@ def state():
     revs = db.rows("select r.*, p.name as project from revisions r join projects p on p.id = r.project_id order by r.found desc, r.id desc limit 60")
     for r in revs:
         r["manifest"] = projects.needed(r)
-    jobs = db.rows("select j.*, s.name as spool, s.color, coalesce(j.used_g, j.est_g) * s.price / s.full_g as cost from jobs j left join spools s on s.id = j.spool_id where j.state != 'sliced' order by j.id desc limit 40")
+    jobs = db.rows("select j.*, s.name as spool, s.color, coalesce(j.used_g, j.est_g) * s.price / s.full_g as cost from jobs j left join spools s on s.id = j.spool_id where j.state != 'sliced' order by j.created desc, j.id desc limit 40")
     month = db.row("""select coalesce(sum(u.grams), 0) as g, coalesce(sum(u.grams * s.price / s.full_g), 0) as cost, coalesce(sum(case when s.price is null then u.grams end), 0) as unpriced
                       from usage u left join spools s on s.id = u.spool_id where u.at > ? and u.job_id is not null""", time.time() - 30 * 86400)
     return jsonify(revisions=revs, jobs=jobs, spools=db.spools(), month_g=round(month["g"]), month_cost=month["cost"], month_unpriced=round(month["unpriced"]), printer=printer.status(), unknown=printer.unknown(), presets=slicer.presets(),
