@@ -26,6 +26,10 @@ COLORS = {
     "bronze": "#8a6234", "copper": "#b0683a", "brass": "#b08d43", "transparent": "#dfe5e6", "clear": "#dfe5e6", "natural": "#e6dfd0",
 }
 _COLOR = re.compile(r"\b(" + "|".join(re.escape(c).replace(r"\ ", r"\s+") for c in sorted(COLORS, key=len, reverse=True)) + r")\b", re.I)
+# Bundles whose name doesn't say which colours are in them, in the order of the shop's picture
+BUNDLES = [(r"\bSUNLU\b.*\bPLA\b.*\b16 Color Bundle\b", [
+    ("pink", "#f983b7"), ("olive green", "#56734b"), ("light brown", "#bc946f"), ("blue", "#4344ea"), ("green", "#00ce2e"), ("yellow", "#d5d22d"), ("orange", "#f78027"), ("red", "#f04050"),
+    ("transparent blue", "#2e40be"), ("transparent orange", "#f76621"), ("transparent red", "#dd2629"), ("transparent clear", "#dfe5e6"), ("silver", "#a9aaaf"), ("grey", "#777777"), ("white", "#f4f4f1"), ("black", "#1b1b1b")])]
 _BRANDS = ("eSUN", "SUNLU", "ELEGOO", "Polymaker", "AMOLEN", "Bambu Lab", "Overture", "Hatchbox", "Creality", "Inland", "Prusament", "Anycubic", "Jayo", "Kingroon", "Geeetech", "TTYT3D", "Eryone", "Ziro")
 
 
@@ -76,7 +80,8 @@ def spools(name, quantity=1):
     count = max(len(colors), int(pack[1]) if pack and 1 <= int(pack[1]) <= 40 else 1)
     if not colors:
         c = [" ".join(c.split()) for c in _COLOR.findall(name)]
-        colors = c[-1:] if count == 1 or len({x.lower() for x in c}) == 1 else []
+        mixed = re.search(r"\bmulti-?colou?r|\d+\s*(?:\w+\s)?(?:solid |transparent )?colou?rs?\b", name, re.I)
+        colors = c[-1:] if count == 1 or (len({x.lower() for x in c}) == 1 and not mixed) else []
     # the weight of one spool: said to be per spool, or else the only one there is
     kg = [float(a) for a in re.findall(r"(\d+(?:\.\d+)?)\s*kg\b", name, re.I)]
     per = re.search(r"(\d+(?:\.\d+)?)\s*kg\s*(?:per|/|each)?\s*(?:\w+\s)?(?:spool|roll|each)", name, re.I)
@@ -84,6 +89,9 @@ def spools(name, quantity=1):
     if not per and count > 1 and re.search(r"kg\s*(?:in\s*)?total", name, re.I):
         grams /= count
     out = []
+    known = next((c for pattern, c in BUNDLES if re.search(pattern, name, re.I) and len(c) == count), None)
+    if known:
+        return [{"name": f"{brand} {short} {c}", "preset": kind, "color": h, "left": round(grams), "unsure": []} for _ in range(quantity) for c, h in known]
     for _ in range(quantity):
         for i in range(count):
             c = colors[i] if i < len(colors) and len(colors) == count else colors[0] if len(colors) == 1 else None

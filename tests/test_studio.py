@@ -205,7 +205,7 @@ def test_other_sites_cannot_post(http):
     ("ACME PETG Filament 1.75mm Black 1KG, 3D Printer Filament, 1kg Spool(2.2lbs)", [("Generic PETG", "#1b1b1b", 1000)]),
     ("SUNLU High Speed PETG Filament Bundle, 2kg in Total, 1kg per Spool, 2 Pack, Blue+Red", [("Generic PETG HF", "#1f5fae", 1000), ("Generic PETG HF", "#c1272d", 1000)]),
     ("SUNLU Refill PETG, reusable spools, 1kg per Spool, 4 Pack, 4 Colors, Ivory+Dark Brown+Army Green+Copper", [("Generic PETG", c, 1000) for c in ("#ece4cd", "#452d20", "#5b6040", "#b0683a")]),
-    ("ACME PLA Filament 8 Color Bundle, 0.25kg per Spool, 2kg in Total, 8 Pack. (6 Solid Colors)", [("Generic PLA", "#9a9a9a", 250)] * 8),
+    ("ACME PLA Filament 8 Color Bundle, 0.25kg per Spool, 2kg in Total, 8 Pack. (6 Regular Solid Color and 2 Transparent Color)", [("Generic PLA", "#9a9a9a", 250)] * 8),
     ("ACME PLA Filament 2 Pack Black, 2kg total", [("Generic PLA", "#1b1b1b", 1000)] * 2),
     ("eSUN PLA+ Filament, PLA Plus, Accuracy +/- 0.03mm, 1KG Spool, Dark Yellow", [("eSUN PLA+", "#d9a313", 1000)]),
     ("ACME Carbon Fiber PLA, PLA-CF Strong, Black, 1kg", [("Generic PLA-CF", "#1b1b1b", 1000)]), ("Easy PA Filament Nylon 6+66, PC Spool, 1KG, White", [("Generic PA", "#f4f4f1", 1000)]),
@@ -213,6 +213,12 @@ def test_other_sites_cannot_post(http):
 def test_product_names(name, want):
     got = purchases.spools(name)
     assert [(s["preset"], s["color"], s["left"]) for s in got] == want and all(s["preset"] in slicer.PRESETS for s in got)
+
+
+def test_known_bundle():
+    got = purchases.spools("SUNLU PLA Filament 16 Color Bundle Multicolor, 0.25kg per Spool, 4kg in Total, 16 Pack. (12 Regular Solid Color and 4 Transparent Color)")
+    assert len({s["name"] for s in got}) == len({s["color"] for s in got}) == 16 and {s["left"] for s in got} == {250}
+    assert sum("transparent" in s["name"] for s in got) == 4 and not any(s["unsure"] for s in got)
 
 
 def test_bought(http, monkeypatch):
