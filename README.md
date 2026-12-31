@@ -51,7 +51,8 @@ listed. If the list can't be read, the answer has an error status and `{"error":
 Put a folder per print in `3d_prints/`, each with a `print.toml`. The STL files can be anywhere in the repo.
 
 ```toml
-title = "USB cradle test"
+title = "USB cradle test"    # the part, or the set when there are several parts
+project = "Audio recording cart"      # optional: what it belongs to. Otherwise the repo's name
 revision = 8                 # raise it to offer a new print
 kind = "test"                # or "final"
 material = "PLA"             # what it's meant to be printed in
@@ -68,13 +69,14 @@ brim = 4                     # mm
 [[parts]]
 name = "Cradle, fit D"
 file = "../../recording_cart/printed/stl/usb_test_cradle_d.stl"      # relative to this file, turned the way it prints
-count = 1
 since = 8                    # the revision it last changed in
 pauses = [{ at = 7.2, note = "Drop an M5 nut into the round pocket" }]      # optional
 ```
 
 `at` is in mm: the height of the first layer printed after the pause, as on the slider in Bambu Studio's preview. To seal in a nut, that is the first
 layer that covers its pocket. Everything on the plate waits, and the print goes on when Resume is pressed on the printer.
+
+A part is always one: how many copies to print is chosen on the page, each time.
 
 List every part, also the unchanged ones. `since` tells 3D Studio what was printed before it knew the project; after that it goes by the
 shapes themselves. Run `3dstudio check` in the repo before committing.

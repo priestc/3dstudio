@@ -93,6 +93,8 @@ def read_manifest(path, repo):
             if not isinstance(v, types) or (isinstance(v, bool) and types is not bool):
                 raise ManifestError(f"settings.{k} has the wrong type")
             out["settings"][k] = v
+    if m.get("project"):
+        out["project"] = str(m["project"]).strip()
     unknown = set(m.get("settings", {})) - set(out["settings"])
     if unknown:
         raise ManifestError(f"unknown settings: {', '.join(sorted(unknown))}")
@@ -113,10 +115,12 @@ def read_manifest(path, repo):
             tmp = blob.with_suffix(".tmp")
             tmp.write_bytes(data)
             tmp.replace(blob)
-        count, since = p.get("count", 1), p.get("since", rev)
-        if type(count) is not int or not 1 <= count <= 200 or type(since) is not int or not 1 <= since <= rev:
-            raise ManifestError(f"{name}: count and since must be whole numbers, and since no higher than revision")
-        out["parts"].append({"name": name, "file": f.name, "sha": sha, "count": count, "since": since})
+        if p.get("count", 1) != 1:
+            raise ManifestError(f"{name}: a part is always one. Leave out count: how many to print is chosen on the page.")
+        since = p.get("since", rev)
+        if type(since) is not int or not 1 <= since <= rev:
+            raise ManifestError(f"{name}: since must be a whole number, no higher than revision")
+        out["parts"].append({"name": name, "file": f.name, "sha": sha, "since": since})
         if "pauses" in p:
             z = triangles(data)[:, :, 2]
             out["parts"][-1]["pauses"] = read_pauses(p, name, round(float(z.max() - z.min()), 2), out["settings"].get("layer_height", 0.2))

@@ -265,11 +265,25 @@ def test_items(http, tmp_path):
     i = item()
     assert (i["product"], i["done"], i["final"]["prints"], i["unpriced"], i["before"]) == (2, False, 1, False, 0) and [r["revision"] for r in i["revisions"]] == [2, 1]
     assert i["test"]["cost"] == pytest.approx(1.5 * one, abs=.001) and i["final"]["cost"] == pytest.approx(plan2["grams"] * .02)
+    assert i["group"] == "proj" and i["parts"] == ["a"] and i["final"]["copies"] == 1
     assert http.post("/api/items/1/thing/done", json={"done": True}).status_code == 200 and item()["done"]
     assert http.get("/items").status_code == http.get("/item/proj/thing").status_code == 200
-    repo.push(3, {"a": (box(20, 20, 7), 3)}, 'kind="final"')
+    repo.push(3, {"a": (box(20, 20, 7), 3), "b": (box(9, 9, 7), 3)}, 'kind="final"\nproject="Cart"')
     http.post("/api/projects/check", json={})
     assert not item()["done"] and item()["product"] == 2                 # a newer revision opens it again
+    assert item()["group"] == "Cart" and item()["parts"] == ["a", "b"] and item()["project"] == "proj"
+    r = db.row("select id from revisions where revision=3")["id"]
+    got = http.post(f"/api/revisions/{r}/slice", json={"parts": {"a": 3}, "spool": 1}).json
+    http.post(f"/api/jobs/{got['id']}/print", json={"bed_clear": True})
+    until(lambda: web.printer.sent)
+    cmd = web.printer.sent.pop()["print"]
+    end(cmd, gcode_state="RUNNING", mc_percent=0)
+    end(cmd, gcode_state="FINISH")
+    assert item()["final"]["copies"] == 3 and item()["revisions"][0]["prints"][0]["parts"] == [{"name": "a", "copies": 3}]
+    f = repo.path / "3d_prints/thing/print.toml"
+    f.write_text(f.read_text() + "count=2\n")
+    with pytest.raises(projects.ManifestError, match="always one"):
+        projects.read_manifest(f, repo.path)
 
 
 def test_spots():
