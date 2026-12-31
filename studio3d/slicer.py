@@ -11,10 +11,14 @@ import zipfile
 from xml.sax.saxutils import quoteattr
 from pathlib import Path
 
+import numpy as np
+
 from . import db
 
 MACHINE, PROCESS, MODEL = "Bambu Lab H2D 0.4 nozzle", "0.20mm Standard @BBL H2D", "O1D"
 PLATE = "Textured PEI Plate"
+AREA = (50, 40, 300, 280)                        # mm: where prints may be moved to. Both nozzles reach it, and it's off the cooler edges
+WARPS = re.compile(r"\b(ABS|ASA|PA)\b")          # these stay in the middle, where the heat is most even
 PRESETS = ["Generic PETG", "Generic PETG HF", "Generic PLA", "Generic PLA High Speed", "Generic PLA Silk", "Generic PLA-CF", "Generic PETG-CF", "Generic TPU", "Generic TPU for AMS", "Generic ASA", "Generic ABS", "Generic PA", "eSUN PLA+",
            "Bambu PLA Basic", "Bambu PLA Matte", "Bambu PLA Wood", "Bambu PETG Basic", "Bambu PETG HF", "Bambu TPU 95A HF"]
 
@@ -70,28 +74,71 @@ def process_settings(s):
     return out
 
 
-def _add_pauses(src, dest, pauses):
-    """The command line has no option for pauses, but obeys the ones saved in a project."""
-    at = {}
+def _footprint(z):
+    """(x0, y0, x1, y1) on the plate of everything in a project."""
+    ns = {"m": "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"}
+    path = "{http://schemas.microsoft.com/3dmanufacturing/production/2015/06}path"
+    turned = lambda v, t: v @ t[:3] + t[3]
+    matrix = lambda e: np.array((e.get("transform") or "1 0 0 0 1 0 0 0 1 0 0 0").split(), float).reshape(4, 3)
+    model = ET.fromstring(z.read("3D/3dmodel.model"))
+    objects, at = {o.get("id"): o for o in model.findall("m:resources/m:object", ns)}, []
+    for item in model.findall("m:build/m:item", ns):
+        for c in objects[item.get("objectid")].findall("m:components/m:component", ns):
+            mesh = next(o for o in ET.fromstring(z.read(c.get(path).lstrip("/"))).iter(f"{{{ns['m']}}}object") if o.get("id") == c.get("objectid"))
+            v = np.array([[p.get(k) for k in "xyz"] for p in mesh.iter(f"{{{ns['m']}}}vertex")], float)
+            at.append(turned(turned(v, matrix(c)), matrix(item))[:, :2])
+    at = np.concatenate(at)
+    return [*at.min(0), *at.max(0)]
+
+
+def choose_spot(box, used):
+    """How far to move a print so that it lands where the fewest earlier ones were: (dx, dy). The nearest to where it is wins a tie."""
+    w, h = box[2] - box[0], box[3] - box[1]
+    steps = lambda lo, hi, now, size: [now] if size >= hi - lo else sorted({*np.arange(lo, hi - size, 10), hi - size, min(max(now, lo), hi - size)})
+    best = None
+    for x in steps(AREA[0], AREA[2], box[0], w):
+        for y in steps(AREA[1], AREA[3], box[1], h):
+            worn = sum(max(0, min(x + w, u[2]) - max(x, u[0])) * max(0, min(y + h, u[3]) - max(y, u[1])) for u in used)
+            rank = (round(worn), (x - box[0]) ** 2 + (y - box[1]) ** 2)
+            if best is None or rank < best[0]:
+                best = rank, (float(x - box[0]), float(y - box[1]))
+    return best[1]
+
+
+def _edit_project(src, dest, pauses, used):
+    """What the command line has no options for, but obeys when it's saved in a project: where the parts go, and the pauses."""
+    at, new = {}, {}
     for z, note in pauses:
         if note not in at.setdefault(z, []):
             at[z].append(note)
     layers = "".join(f'<layer top_z="{z:g}" type="1" extruder="1" color="" extra={quoteattr("; ".join(n))} gcode="M400 U1"/>\n' for z, n in sorted(at.items()))
     with zipfile.ZipFile(src) as z, zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as o:
+        if used is not None and z.read("Metadata/model_settings.config").count(b"<plate>") == 1:
+            dx, dy = choose_spot(_footprint(z), used)
+
+            def move(m):
+                t = m[2].split()
+                return f"{m[1]}{' '.join([*t[:9], f'{float(t[9]) + dx:.5f}', f'{float(t[10]) + dy:.5f}', t[11]])}{m[3]}"
+            text, n = re.subn(r'(<item [^>]*transform=")([^"]+)(")', move, z.read("3D/3dmodel.model").decode())
+            if not n:
+                raise SliceError("Bambu Studio's project looks different now, so 3D Studio can't place the parts")
+            new["3D/3dmodel.model"] = text
         for i in z.infolist():
-            data = z.read(i)
+            data = new.get(i.filename) or z.read(i)
             if i.filename == "Metadata/project_settings.config":          # left empty by the command line, which then can't find a nozzle
                 data = json.dumps(json.loads(data) | {"extruder_nozzle_stats": ["Standard#1"] * 2, "extruder_nozzle_stats_new": ["Standard#1"] * 2})
             o.writestr(i.filename, data)
-        o.writestr("Metadata/custom_gcode_per_layer.xml", f'<?xml version="1.0" encoding="utf-8"?>\n<custom_gcodes_per_layer>\n<plate>\n<plate_info id="1"/>\n{layers}'
-                   '<mode value="SingleExtruder"/>\n</plate>\n</custom_gcodes_per_layer>\n')
+        if at:
+            o.writestr("Metadata/custom_gcode_per_layer.xml", f'<?xml version="1.0" encoding="utf-8"?>\n<custom_gcodes_per_layer>\n<plate>\n<plate_info id="1"/>\n{layers}'
+                       '<mode value="SingleExtruder"/>\n</plate>\n</custom_gcodes_per_layer>\n')
     return len(at)
 
 
-def slice_parts(parts, settings, preset, color, nozzle, dest, pauses=()):
+def slice_parts(parts, settings, preset, color, nozzle, dest, pauses=(), used=()):
     """Slice [(path, name, count)] on one plate into `dest`, a print-ready .gcode.3mf. nozzle: 1 left, 2 right.
     pauses: [(height, what to do)], each before the layer that ends at that height.
-    Returns {"grams", "seconds"}."""
+    used: where on the plate earlier prints were, as (x0, y0, x1, y1) in mm, to go easy on those spots.
+    Returns {"grams", "seconds", "spot"}."""
     exe, folder = install()
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -120,13 +167,10 @@ def slice_parts(parts, settings, preset, color, nozzle, dest, pauses=()):
                 raise SliceError("Bambu Studio couldn't slice this: " + (res.get("error_string") or "\n".join((r.stderr or r.stdout).strip().splitlines()[-3:]) or f"exit code {r.returncode}"))
             return res
 
-        out, stops = tmp / "out.gcode.3mf", 0
-        if pauses:                               # arrange them in a project, add the pauses, then slice that
-            bambu("plain.3mf", "--arrange", "1", *files)
-            stops = _add_pauses(tmp / "plain.3mf", tmp / "project.3mf", pauses)
-            res = bambu(out.name, "--slice", "0", str(tmp / "project.3mf"))
-        else:
-            res = bambu(out.name, "--arrange", "1", "--slice", "0", *files)
+        out = tmp / "out.gcode.3mf"              # arrange the parts in a project, edit that, then slice it
+        bambu("plain.3mf", "--arrange", "1", *files)
+        stops = _edit_project(tmp / "plain.3mf", tmp / "project.3mf", pauses, None if WARPS.search(preset) else used)
+        res = bambu(out.name, "--slice", "0", str(tmp / "project.3mf"))
         if len(res.get("sliced_plates", [])) != 1:
             raise SliceError(f"These parts need {len(res.get('sliced_plates', []))} plates. Choose fewer, and print the rest after.")
         return _finish(out, Path(dest), nozzle, stops)
@@ -147,10 +191,11 @@ def _finish(src, dest, nozzle, stops=0):
         got = z.read("Metadata/plate_1.gcode").count(b"\n; PAUSE_PRINTING\nM400 U1")
         if got != stops:
             raise SliceError(f"Bambu Studio put {got} pauses in this print instead of {stops}")
+        spot = [round(v, 1) for v in json.loads(z.read("Metadata/plate_1.json"))["bbox_all"]]
         meta["printer_model_id"].set("value", MODEL)
         tmp = dest.with_suffix(".tmp")
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as o:
             for i in z.infolist():
                 o.writestr(i.filename, ET.tostring(info, xml_declaration=True, encoding="UTF-8") if i.filename == "Metadata/slice_info.config" else z.read(i))
     tmp.replace(dest)
-    return {"grams": round(grams, 2), "seconds": round(seconds)}
+    return {"grams": round(grams, 2), "seconds": round(seconds), "spot": spot}

@@ -155,13 +155,16 @@ def slice_revision(i):
         db.run("delete from jobs where id=?", j["id"])
     title = f"{m['title']} r{r['revision']}"
     jid = db.run("insert into jobs(revision_id, title, parts, spool_id, slot, state, created) values(?,?,?,?,?,'slicing',?)", i, title, json.dumps(parts), spool["id"], spool["slot"], time.time())
+    # prints from before spots were kept were all in the middle
+    used = [json.loads(j["spot"]) if j["spot"] else [145, 130, 205, 190] for j in
+            db.rows("select spot from jobs where revision_id is not null and state in ('printing', 'finished', 'failed') and (state != 'failed' or progress > 0) order by id desc limit 100")]
     try:
         got = slicer.slice_parts([(db.BLOBS / f"{p['sha']}.stl", p["name"], p["count"]) for p in parts], m["settings"], spool["preset"], spool["color"], nozzle, db.JOBS / f"{jid}.gcode.3mf",
-                                 [(q["at"], q["note"]) for p in parts for q in p.get("pauses", [])])
+                                 [(q["at"], q["note"]) for p in parts for q in p.get("pauses", [])], used)
     except BaseException:
         db.run("delete from jobs where id=?", jid)
         raise
-    db.run("update jobs set est_g=?, est_s=?, nozzle=?, state='sliced' where id=?", got["grams"], got["seconds"], nozzle, jid)
+    db.run("update jobs set est_g=?, est_s=?, nozzle=?, spot=?, state='sliced' where id=?", got["grams"], got["seconds"], nozzle, json.dumps(got["spot"]), jid)
     return jsonify(id=jid, left=spool["left_g"], cost=got["grams"] * spool["price"] / spool["full_g"] if spool["price"] is not None else None, **got)
 
 

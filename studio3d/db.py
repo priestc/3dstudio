@@ -47,6 +47,8 @@ def init():
         for col in ("price", "full_g"):          # what a full spool cost, and how much was on it
             if col not in have:
                 c.execute(f"alter table spools add column {col} real")
+        if "spot" not in {r["name"] for r in c.execute("pragma table_info(jobs)")}:       # where on the plate it was: [x0, y0, x1, y1]
+            c.execute("alter table jobs add column spot text")
         # work that a restart cut short
         cut = [r["id"] for r in c.execute("select id from jobs where state='sending'")]
         c.execute("delete from jobs where state='slicing'")

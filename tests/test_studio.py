@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -238,6 +239,32 @@ def test_slicer(tmp_path):
     (tmp_path / "big.stl").write_bytes(box(400, 30, 10))
     with pytest.raises(slicer.SliceError):
         slicer.slice_parts([(tmp_path / "big.stl", "Big", 1)], {}, "Generic PLA", "#000000", 1, tmp_path / "x.3mf")
+
+
+def test_spots():
+    box, used = [150, 135, 200, 185], []
+    assert slicer.choose_spot(box, used) == (0, 0)                      # a new plate: stay in the middle
+    for _ in range(12):
+        dx, dy = slicer.choose_spot(box, used)
+        now = [box[0] + dx, box[1] + dy, box[2] + dx, box[3] + dy]
+        assert now[0] >= 50 and now[1] >= 40 and now[2] <= 300 and now[3] <= 280
+        assert not any(min(now[2], u[2]) - max(now[0], u[0]) > .01 and min(now[3], u[3]) - max(now[1], u[1]) > .01 for u in used)
+        used.append(now)
+    assert slicer.choose_spot([20, 135, 330, 185], [[20, 135, 330, 185]])[0] == 0          # too wide to move sideways
+
+
+def test_moved_prints(tmp_path):
+    (tmp_path / "a.stl").write_bytes(box(40, 20, 3))
+    cut = lambda preset, used: slicer.slice_parts([(tmp_path / "a.stl", "A", 2)], {"brim": 0}, preset, "#7a4a2b", 1, tmp_path / "x.gcode.3mf", [(1, "x")], used)
+    first = cut("Generic PLA", [])
+    second = cut("Generic PLA", [first["spot"]])
+    a, b = first["spot"], second["spot"]
+    assert min(a[2], b[2]) <= max(a[0], b[0]) or min(a[3], b[3]) <= max(a[1], b[1])
+    assert b[2] - b[0] == pytest.approx(a[2] - a[0], abs=.2) and b[3] - b[1] == pytest.approx(a[3] - a[1], abs=.2) and second["grams"] == pytest.approx(first["grams"], abs=.1)
+    code = zipfile.ZipFile(tmp_path / "x.gcode.3mf").read("Metadata/plate_1.gcode").decode()
+    printed = [(float(x), float(y)) for x, y in re.findall(r"^G1 X([\d.]+) Y([\d.]+) E\d*\.\d", code[code.index("; CHANGE_LAYER"):], re.M)]
+    assert len(printed) > 100 and all(b[0] - 1 <= x <= b[2] + 1 and b[1] - 1 <= y <= b[3] + 1 for x, y in printed) and code.count("; PAUSE_PRINTING") == 1
+    assert cut("Generic ASA", [first["spot"]])["spot"] == pytest.approx(a, abs=1)
 
 
 def test_pauses(http, tmp_path):
