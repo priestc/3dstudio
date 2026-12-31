@@ -16,6 +16,23 @@ Under Filament, "Get my purchases from smart-home" asks smart-home for access. A
 its own key, which can only read filament purchases. Each spool bought is then listed, with its material, colour and weight worked out from
 the product name: tick the ones you still have. Colours are approximate; press a spool to change it. Revoke the key at `smart-home.lan/apps`.
 
+## Inventory
+
+Things that can go into a print, such as magnets, inserts, nuts and circuit boards: every product in smart-home's **Projects** zone except filament.
+Under Inventory, "Get my products from smart-home" asks for access, with a key of its own. Counts start as what the receipts say was
+bought; press an object to correct its count, note its size, or leave it out of the list. Later purchases are added to your count.
+
+Any app or script on the home network can read the list:
+
+```
+curl http://3dstudio.lan/api/inventory
+{"objects": [{"id": 647, "name": "Super Powerful Magnets Strong Disc M (5x2-50pcs)", "count": 46, "counted": true,
+              "note": "5 mm across, 2 mm thick", "last_bought": "2026-04-27", "photo": "http://smart-home.lan/api/products/647/photo"}]}
+```
+
+`counted` is false while the count, or part of it, is only worked out from receipts. `photo` can be null. Objects that have run out or are left out aren't
+listed. If the list can't be read, the answer has an error status and `{"error": "why"}`.
+
 ## Adding prints to a project
 
 Put a folder per print in `3d_prints/`, each with a `print.toml`. The STL files can be anywhere in the repo.

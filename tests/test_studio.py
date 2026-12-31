@@ -10,7 +10,7 @@ import zipfile
 os.environ["STUDIO3D_HOME"] = tempfile.mkdtemp()
 import pytest
 
-from studio3d import db, printer as pr, projects, purchases, slicer, web
+from studio3d import db, inventory, printer as pr, projects, purchases, slicer, web
 
 SER = "0123"
 IDLE = {"command": "push_status", "gcode_state": "IDLE", "subtask_name": "old", "fun": "0", "ams": {"ams": [
@@ -223,8 +223,8 @@ def test_known_bundle():
 
 def test_bought(http, monkeypatch):
     buy = [{"name": "ACME PETG Filament 1kg per Spool, 2 Pack, Blue+Red", "date": "2026-01-02", "store": "Shop", "quantity": 1}, {"name": "ACME PLA Filament, 1kg, Black", "date": "2026-01-01", "store": "Shop", "quantity": 2}]
-    monkeypatch.setattr(purchases, "call", lambda *a, **k: {"purchases": buy})
     assert http.get("/api/bought").status_code == 400
+    monkeypatch.setattr(purchases, "call", lambda *a, **k: {"purchases": buy})
     db.set_setting("home_key", "k")
     got = http.get("/api/bought").json["spools"]
     assert len({s["key"] for s in got}) == 4 and "home_key" not in http.get("/api/state").get_data(as_text=True)
@@ -234,3 +234,42 @@ def test_bought(http, monkeypatch):
     assert [s["key"] for s in http.get("/api/bought").json["spools"]] == [s["key"] for s in got[2:]]
     assert http.post("/api/bought", json={"add": {got[0]["key"]: 1000}}).status_code == 400            # never twice
     assert http.post("/api/bought", json={"add": {got[2]["key"]: "x"}}).status_code == 400 and len(db.spools()) == 1
+
+
+@pytest.mark.parametrize("name, quantities, want", [
+    ("Strong Disc Magnets (5x2-50pcs)", [50], 50), ("Strong Disc Magnets (5x2-50pcs)", [2], 100), ("1/2/3/4 PCS Smart Plug 15A (3PCS Smart Plug)", [1], 3),
+    ("30PCS, M3xL3xOD5 Brass Insert Nut", [1, 1], 60), ("Hook and Loop Fasteners, 5/8\", Pack of 15, White", [1], 15), ("Hex Nut 12 Count", [1], 12),
+    ("Rocker Switch KCD1-5Pack", [1], 5), ("Lever-Nuts 3 Conductor 10 PK", [1], 10), ("Relay Switch, 1-Channel 16A", [2], 2), ("Washers, 1,000 pcs", [1], 1000)])
+def test_pieces(name, quantities, want):
+    assert inventory.total(name, [{"quantity": q} for q in quantities]) == want
+
+
+def test_inventory(http, monkeypatch):
+    buy = [{"date": "2026-01-02", "quantity": 1}]
+    magnets = {"id": 7, "name": "Magnets 5x2, 50pcs", "photo": "/api/products/7/photo", "purchases": buy}
+    assert "Connect" in http.get("/api/inventory").json["error"] and http.get("/api/inventory").status_code == 400
+    monkeypatch.setattr(purchases, "call", lambda *a, **k: {"products": [magnets, {"id": 8, "name": "Multimeter", "photo": None, "purchases": buy}]})
+    got = http.get("/api/inventory").json["objects"]
+    assert [(p["count"], p["counted"]) for p in got] == [(50, False), (1, False)] and got[0]["photo"] == "http://smart-home.lan/api/products/7/photo"
+    assert http.put("/api/inventory/7", json={"count": 46, "note": " 5 mm across ", "hidden": False}).status_code == 200
+    assert http.put("/api/inventory/8", json={"count": 1, "hidden": True}).status_code == 200
+    assert [(p["id"], p["count"], p["counted"], p["note"]) for p in http.get("/api/inventory").json["objects"]] == [(7, 46, True, "5 mm across")]
+    assert len(http.get("/api/inventory/all").json["objects"]) == 2
+    buy.append({"date": "2026-02-02", "quantity": 1})                 # bought again: on top of my count
+    assert [(p["count"], p["counted"], p["last_bought"]) for p in http.get("/api/inventory").json["objects"]] == [(96, False, "2026-02-02")]
+    http.put("/api/inventory/7", json={"count": 0})
+    assert http.get("/api/inventory").json["objects"] == []
+    assert http.put("/api/inventory/9", json={"count": 1}).status_code == 400 and http.put("/api/inventory/7", json={"count": -1}).status_code == 400
+
+
+def test_each_access_has_its_own_key(http, monkeypatch):
+    monkeypatch.setattr(purchases, "call", lambda *a, **k: {"key": "p"})
+    db.set_setting("home_key", "f")
+    to = http.get("/home/connect?scope=projects").headers["Location"]
+    assert "scope=projects" in to and http.get("/home/connect?scope=all").status_code == 400
+    http.get("/home/connect?scope=projects")
+    asked = json.loads(db.setting("home_asked"))
+    assert http.get(f"/home/back?state={asked['state']}&code=c").headers["Location"].endswith("/#inventory")
+    assert (db.setting("home_key"), db.setting("home_projects_key")) == ("f", "p")
+    http.post("/api/home/disconnect", json={"scope": "projects"})
+    assert (db.setting("home_key"), db.setting("home_projects_key")) == ("f", "")

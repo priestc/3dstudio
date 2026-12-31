@@ -13,6 +13,7 @@ from urllib.parse import urlencode
 from . import db
 
 URL = "http://smart-home.lan"
+KEYS = {"filament": "home_key", "projects": "home_projects_key"}            # what smart-home can give access to, and the setting its key is in
 
 # What a colour name roughly looks like. Only a start: the real one can be set per spool.
 COLORS = {
@@ -106,7 +107,10 @@ def base():
     return db.setting("home_url", URL)
 
 
-def call(path, method="GET", body=None, key=None):
+def call(path, method="GET", body=None, scope=None):
+    key = db.setting(KEYS[scope]) if scope else None
+    if scope and not key:
+        raise HomeError("Connect smart-home first, on 3D Studio's page")
     headers = {"Accept": "application/json", "Content-Type": "application/json"} | ({"Authorization": f"Bearer {key}"} if key else {})
     req = urllib.request.Request(base() + path, method=method, headers=headers, data=None if body is None else json.dumps(body).encode())
     try:
@@ -118,42 +122,46 @@ def call(path, method="GET", body=None, key=None):
         except (ValueError, AttributeError):
             why = None
         if e.code == 401:
-            db.set_setting("home_key", "")                # so that the page offers to connect again
+            if scope:
+                db.set_setting(KEYS[scope], "")           # so that the page offers to connect again
             raise HomeError("smart-home no longer accepts 3D Studio's key. Connect again.") from None
         raise HomeError(f"smart-home: {why or f'error {e.code}'}") from None
     except (OSError, ValueError) as e:
         raise HomeError(f"smart-home at {base()} didn't answer: {getattr(e, 'reason', e)}") from None
 
 
-def connect_url(back):
+def connect_url(back, scope):
     """Where to send the browser to ask for access. The verifier stays here, and only its hash travels."""
     state, verifier = secrets.token_urlsafe(24), secrets.token_urlsafe(48)
-    db.set_setting("home_asked", json.dumps({"state": state, "verifier": verifier, "at": time.time()}))
+    db.set_setting("home_asked", json.dumps({"scope": scope, "state": state, "verifier": verifier, "at": time.time()}))
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
-    return f"{base()}/apps/connect?" + urlencode({"name": "3D Studio", "scope": "filament", "return": back, "state": state, "challenge": challenge})
+    return f"{base()}/apps/connect?" + urlencode({"name": "3D Studio", "scope": scope, "return": back, "state": state, "challenge": challenge})
 
 
 def finish(state, code):
+    """Trade the code for the key. Returns what it opens."""
     asked = json.loads(db.setting("home_asked") or "{}")
     db.set_setting("home_asked", "")
     if not asked or not secrets.compare_digest(asked["state"], state or "") or time.time() - asked["at"] > 900:
         raise HomeError("That connection was not started from here, or took too long. Try again.")
     if not code:
         raise HomeError("smart-home didn't give access.")
-    db.set_setting("home_key", call("/api/apps/token", "POST", {"code": code, "verifier": asked["verifier"]})["key"])
+    db.set_setting(KEYS[asked["scope"]], call("/api/apps/token", "POST", {"code": code, "verifier": asked["verifier"]})["key"])
+    return asked["scope"]
 
 
-def disconnect():
-    key = db.setting("home_key")
-    db.set_setting("home_key", "")
-    if key:
-        call("/api/apps/self", "DELETE", key=key)
+def disconnect(scope):
+    if db.setting(KEYS[scope]):
+        try:
+            call("/api/apps/self", "DELETE", scope=scope)
+        finally:
+            db.set_setting(KEYS[scope], "")
 
 
 def bought():
     """Every spool bought that isn't on the page yet, or said to be used up: newest first."""
     done, seen, out = {r["key"] for r in db.rows("select key from bought")}, Counter(), []
-    for p in call("/api/apps/filament", key=db.setting("home_key"))["purchases"]:
+    for p in call("/api/apps/filament", scope="filament")["purchases"]:
         pid = hashlib.sha256(f"{p['date']}|{p['name']}".encode()).hexdigest()[:16]
         for s in spools(p["name"], p["quantity"]) or [{"name": p["name"][:60], "preset": "Generic PLA", "color": "#9a9a9a", "left": 1000, "unsure": ["type", "colour", "weight"]}]:
             key = f"{pid}-{seen[pid]}"

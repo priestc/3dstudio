@@ -8,7 +8,7 @@ from urllib.parse import quote
 
 from flask import Flask, abort, jsonify, redirect, request, send_file
 
-from . import db, projects, purchases, slicer
+from . import db, inventory, projects, purchases, slicer
 from .printer import Printer, PrinterError, discover
 
 log = logging.getLogger(__name__)
@@ -73,7 +73,7 @@ def state():
     jobs = db.rows("select j.*, s.name as spool, s.color from jobs j left join spools s on s.id = j.spool_id where j.state != 'sliced' order by j.id desc limit 40")
     month = db.row("select coalesce(sum(grams), 0) as g from usage where at > ? and job_id is not null", time.time() - 30 * 86400)["g"]
     return jsonify(revisions=revs, jobs=jobs, spools=db.spools(), month_g=round(month), printer=printer.status(), presets=slicer.presets(),
-                   projects=db.rows("select * from projects order by name"), home=bool(db.setting("home_key")), settings={"ip": db.setting("ip", ""), "serial": db.setting("serial", ""), "code_set": bool(db.setting("code"))})
+                   projects=db.rows("select * from projects order by name"), home=bool(db.setting("home_key")), home_projects=bool(db.setting("home_projects_key")), settings={"ip": db.setting("ip", ""), "serial": db.setting("serial", ""), "code_set": bool(db.setting("code"))})
 
 
 @app.get("/api/parts/<sha>.stl")
@@ -256,26 +256,30 @@ def drop_spool(i):
     return jsonify(ok=True)
 
 
-# ---- filament bought, from smart-home
+# ---- smart-home: access to it, and filament bought
+def scope(v):
+    if v not in purchases.KEYS:
+        raise Problem("Unknown kind of access")
+    return v
+
+
 @app.get("/home/connect")
 def home_connect():
-    return redirect(purchases.connect_url(f"{request.scheme}://{request.host}/home/back"))
+    return redirect(purchases.connect_url(f"{request.scheme}://{request.host}/home/back", scope(request.args.get("scope", "filament"))))
 
 
 @app.get("/home/back")
 def home_back():
     """smart-home sends the browser here with a one-time code."""
     try:
-        purchases.finish(request.args.get("state"), request.args.get("code"))
+        got = purchases.finish(request.args.get("state"), request.args.get("code"))
     except purchases.HomeError as e:
         return redirect("/#problem=" + quote(str(e)))
-    return redirect("/#bought")
+    return redirect("/#bought" if got == "filament" else "/#inventory")
 
 
 @app.get("/api/bought")
 def list_bought():
-    if not db.setting("home_key"):
-        raise Problem("Connect smart-home first")
     return jsonify(spools=purchases.bought())
 
 
@@ -299,7 +303,29 @@ def take_bought():
 
 @app.post("/api/home/disconnect")
 def home_disconnect():
-    purchases.disconnect()
+    purchases.disconnect(scope(request.json.get("scope")))
+    return jsonify(ok=True)
+
+
+# ---- inventory: other apps read it here, so keep the names of its fields
+@app.get("/api/inventory")
+def list_inventory():
+    return jsonify(objects=inventory.available())
+
+
+@app.get("/api/inventory/all")
+def list_all_inventory():
+    return jsonify(objects=inventory.everything())
+
+
+@app.put("/api/inventory/<int:i>")
+def edit_inventory(i):
+    p = next((p for p in inventory.everything() if p["id"] == i), None)
+    if not p:
+        raise Problem("That product is no longer in smart-home's Projects zone")
+    count = int(number(request.json.get("count"), "How many you have", 0, 1000000))
+    db.run("insert or replace into stock(product_id, count, bought, note, hidden) values(?,?,?,?,?)",
+           i, count, p["bought"], str(request.json.get("note") or "").strip()[:500], int(request.json.get("hidden") is True))
     return jsonify(ok=True)
 
 

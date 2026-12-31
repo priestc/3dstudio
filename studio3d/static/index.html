@@ -36,9 +36,9 @@ input[type=color]{padding:3px}
 .part input[type=number]{width:64px;min-height:32px;padding:3px 8px;background:var(--card)}
 .spools{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
 .spool{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;display:flex;gap:14px;align-items:center;text-align:left;width:100%}
-.spool svg{width:64px;flex:none}
+.spool svg{width:64px;flex:none}.spool img{width:64px;height:64px;object-fit:contain;background:#fff;border-radius:6px;flex:none}.spool span{min-width:0;overflow-wrap:anywhere}
 dialog.wide{width:min(720px,calc(100vw - 32px))}.buy{border-top:1px solid var(--line);padding-top:12px}.buy .row{min-height:44px;flex-wrap:nowrap}.buy .row label{display:flex;gap:10px;align-items:center;flex:1;min-width:0}.buy input[type=number]{width:92px;flex:none}
-#boughterr:empty{display:none}
+#boughterr:empty,#inverr:empty{display:none}
 table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:9px 12px 9px 0;border-bottom:1px solid var(--line);vertical-align:top}th{font-weight:500;color:var(--soft);font-size:14px}.n{text-align:right;white-space:nowrap}
 .scroll{overflow-x:auto}
 dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);padding:24px;width:min(480px,calc(100vw - 32px))}
@@ -55,6 +55,7 @@ p{margin:6px 0;max-width:70ch;white-space:pre-line}
 <section><div class="row"><h2>Filament</h2><span class="soft small" id="month"></span><button class="push" id="bought"></button><button id="addspool">Add a spool</button></div><p class="hot small" id="boughterr" role="alert"></p><div class="spools" id="spools"></div></section>
 <section><h2>Prints</h2><div id="jobs" class="scroll"></div></section>
 <section><div class="row"><h2>Projects</h2><button class="push" id="check">Check for revisions now</button><button id="addproject">Install a project</button></div><div id="projects"></div></section>
+<section><div class="row"><h2>Inventory</h2><span class="soft small">Things you have that can go into a print</span><button class="push" id="invhome"></button></div><p class="hot small" id="inverr" role="alert"></p><div id="inv"></div></section>
 <section id="older" style="margin-bottom:60px"></section>
 </main>
 <dialog id="dlg"></dialog><div id="toast" role="alert" hidden></div>
@@ -120,6 +121,8 @@ function draw(){
  document.title=(nw.length?`(${nw.length}) `:'')+'3D Studio'
  if(put('#new',nw.map(card).join('')||`<p class="soft">${S.projects.length?'Nothing new. A revision shows up here within a minute of being pushed to GitHub.':'Install a project below to see its prints here.'}</p>`))drawPics()
  put('#bought',S.home?`Add from purchases${B?.length?` (${B.length})`:''}`:'Get my purchases from smart-home')
+ put('#invhome',S.home_projects?'Disconnect smart-home':'Get my products from smart-home')
+ drawInv()
  put('#month',`${S.month_g} g used in the last 30 days`)
  put('#spools',S.spools.map(s=>`<button class="spool" data-spool-id="${s.id}" aria-label="Edit ${esc(s.name)}">${ring(s)}<span><strong>${esc(s.name)}</strong><br>${g(s.left_g)} left<br><span class="soft small">${esc(slotName(s.slot))}</span></span></button>`).join('')||'<p class="soft">No spools yet.</p>')
  put('#jobs',S.jobs.length?`<table><tr><th>Print<th>Filament<th class="n">Used<th>Ended<th></tr>${S.jobs.map(j=>`<tr><td><strong>${esc(j.title)}</strong><br><span class="small ${j.state=='failed'?'hot':'soft'}">${{slicing:'Slicing',sending:'Sending to the printer',printing:`Printing, ${j.progress}%`,finished:'Finished',failed:'Failed'}[j.state]}${j.message?'. '+esc(j.message):''}</span><td>${j.spool?`<span class="dot" style="background:${esc(j.color)}"></span>${esc(j.spool)}`:'<span class="soft">not set</span>'}<td class="n">${j.ended?g(j.used_g):`${g(j.est_g)} planned`}<td class="soft small">${j.ended?when(j.ended):''}<td>${j.ended?`<button class="plain" data-use="${j.id}">Correct</button>`:''}</tr>`).join('')}</table>`:'<p class="soft">Nothing printed yet.</p>')
@@ -154,7 +157,19 @@ function boughtForm(){const by=Map.groupBy(B,s=>s.product+s.date)
    if(!Object.keys(add).length&&!gone.length)throw Error('Tick at least one spool');await api('POST','/api/bought',{add,gone});loadBought()},'Add ticked spools')
  if(!B.length)f.querySelector('.go').hidden=true
  dlg.className='wide';f.oninput=e=>{const d=e.target.dataset;if(d.all)f.querySelectorAll(`[data-g="${d.all}"]`).forEach(x=>x.checked=e.target.checked);if(d.k)f.querySelector(`[value="${d.k}"]`).checked=true}
- f.querySelector('[data-off]').onclick=()=>{dlg.close();B=null;act(null,()=>api('POST','/api/home/disconnect'))}}
+ f.querySelector('[data-off]').onclick=()=>{dlg.close();B=null;act(null,()=>api('POST','/api/home/disconnect',{scope:'filament'}))}}
+// ---- inventory: the products in smart-home's Projects zone
+let I=null
+const short=(s,n)=>s.length>n?s.slice(0,n-1)+'…':s
+const invCard=p=>`<button class="spool" data-inv="${p.id}" title="${esc(p.name)}">${p.photo?`<img src="${esc(p.photo)}" alt="" loading="lazy">`:''}<span><strong>${p.count}${p.counted?'':' <span class="soft small">by the receipts</span>'}</strong><br><span class="small">${esc(short(p.name,80))}</span>${p.note?`<br><span class="soft small">${esc(short(p.note,80))}</span>`:''}</span></button>`
+function drawInv(){if(!S.home_projects)I=null
+ const off=I?.filter(p=>p.hidden)??[],on=I?.filter(p=>!p.hidden)??[]
+ const open=$('#inv details')?.open;if(put('#inv',!S.home_projects?'<p class="soft">The products in smart-home\'s Projects zone show up here once you connect it.</p>':!I?'':`<div class="spools">${on.map(invCard).join('')||'<p class="soft">Nothing in the Projects zone.</p>'}</div>${off.length?`<details style="margin-top:14px"><summary class="soft">Left out (${off.length})</summary><div class="spools" style="margin-top:12px">${off.map(invCard).join('')}</div></details>`:''}`)&&open&&$('#inv details'))$('#inv details').open=true}
+async function loadInv(){if(!S?.home_projects)return;try{I=(await api('GET','/api/inventory/all')).objects;$('#inverr').textContent=''}catch(e){I=null;$('#inverr').textContent=e.message;return load()}draw()}
+$('#inv').onclick=e=>{const b=e.target.closest('[data-inv]');if(!b)return;const p=I.find(x=>x.id==b.dataset.inv)
+ ask('Inventory',`<p class="small">${esc(p.name)}</p><label>How many you have<input name="count" type="number" min="0" step="1" required value="${p.count}"></label><label>Size and notes, for whoever designs a print around it<input name="note" maxlength="500" value="${esc(p.note)}" placeholder="5 mm across, 2 mm thick"></label><label class="check"><input type="checkbox" name="hidden" ${p.hidden?'checked':''}>Leave it out, it doesn't go into prints</label>`,async d=>{await api('PUT',`/api/inventory/${p.id}`,{count:d.count,note:d.note,hidden:!!d.hidden});await loadInv()})}
+$('#invhome').onclick=()=>{if(!S.home_projects)return location.href='/home/connect?scope=projects'
+ ask('Disconnect smart-home?','<p>Other apps can\'t read your inventory until you connect it again. Your counts and notes are kept.</p>',()=>api('POST','/api/home/disconnect',{scope:'projects'}),'Disconnect')}
 $('#bought').onclick=async e=>{if(!S.home)return location.href='/home/connect';if(!B){e.target.disabled=true;await loadBought();e.target.disabled=false}if(B)boughtForm()}
 $('#addspool').onclick=()=>spoolForm()
 $('#spools').onclick=e=>{const b=e.target.closest('[data-spool-id]');if(b)spoolForm(S.spools.find(s=>s.id==b.dataset.spoolId))}
@@ -165,5 +180,5 @@ $('#check').onclick=e=>act(e.target,()=>api('POST','/api/projects/check'))
 $('#older').onclick=e=>{const b=e.target.closest('[data-again]');if(b)act(b,()=>api('POST',`/api/revisions/${b.dataset.again}/state`,{state:'new'}))}
 $('#settings').onclick=()=>{const s=S.settings,f=ask('Printer',`<label>Address<input name="ip" required value="${esc(s.ip)}"></label><label>Serial number<input name="serial" required value="${esc(s.serial)}"></label><button type="button" data-find style="justify-self:start">Find the printer</button><label>Access code<input name="code" type="password" autocomplete="off" placeholder="${s.code_set?'saved, leave empty to keep it':''}" ${s.code_set?'':'required'}></label><p class="soft small">On the printer, open Settings, LAN Only Mode. Copy the access code from there and turn on Developer Mode.</p>`,d=>api('POST','/api/settings',d))
  f.querySelector('[data-find]').onclick=async e=>{const b=e.target;b.disabled=true;b.textContent='Listening…';try{const p=await api('POST','/api/printer/find');f.ip.value=p.ip;f.serial.value=p.serial}catch(x){f.querySelector('[role=alert]').textContent=x.message}b.disabled=false;b.textContent='Find the printer'}}
-load().then(async()=>{const[k,v]=location.hash.slice(1).split('=');if(k)history.replaceState(null,'','/');if(k=='problem')say(decodeURIComponent(v));await loadBought();if(k=='bought'&&B)boughtForm()});setInterval(loadBought,36e5);setInterval(()=>{if(!document.hidden)load()},3000);document.onvisibilitychange=()=>document.hidden||load()
+load().then(async()=>{const[k,v]=location.hash.slice(1).split('=');if(k)history.replaceState(null,'','/');if(k=='problem')say(decodeURIComponent(v));loadInv().then(()=>{if(k=='inventory')$('#invhome').scrollIntoView()});await loadBought();if(k=='bought'&&B)boughtForm()});setInterval(loadBought,36e5);setInterval(loadInv,36e5);setInterval(()=>{if(!document.hidden)load()},3000);document.onvisibilitychange=()=>document.hidden||load()
 </script></body></html>
