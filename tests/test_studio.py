@@ -2,6 +2,7 @@ import json
 import os
 import struct
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -10,7 +11,7 @@ import zipfile
 os.environ["STUDIO3D_HOME"] = tempfile.mkdtemp()
 import pytest
 
-from studio3d import db, inventory, printer as pr, projects, purchases, slicer, web
+from studio3d import camera, db, inventory, printer as pr, projects, purchases, slicer, web
 
 SER = "0123"
 IDLE = {"command": "push_status", "gcode_state": "IDLE", "subtask_name": "old", "fun": "0", "ams": {"ams": [
@@ -202,6 +203,26 @@ def test_external_and_refusals(http, tmp_path):
     until(lambda: db.row("select state from jobs where id=?", j)["state"] == "failed")
     assert "verify failed" in db.row("select message from jobs where id=?", j)["message"] and db.spools()[0]["left_g"] == 500
     assert db.row("select state from revisions")["state"] == "new"
+
+
+def test_camera(http, monkeypatch):
+    assert "while something is printing" in http.get("/api/camera.jpg").json["error"]
+    web.printer.report({"gcode_state": "RUNNING", "subtask_name": "x", "subtask_id": "1"})
+    db.set_setting("code", "s3cret")
+    real = camera.command
+    fake = lambda script: monkeypatch.setattr(camera, "command", lambda: ([sys.executable, "-uc", script], "address"))
+    monkeypatch.setattr(web, "cam", camera.Camera())
+    monkeypatch.setattr(camera, "IDLE", 1)
+    fake("import sys, time\nassert sys.stdin.read() == 'address'\nfor i in range(200): sys.stdout.buffer.write(b'\\xff\\xd8%d\\xff\\xd9' % i); time.sleep(.05)")
+    a = http.get("/api/camera.jpg")
+    b = http.get("/api/camera.jpg?after=" + a.headers["X-Picture"])
+    assert a.status_code == b.status_code == 200 and a.data != b.data and all(x.data.startswith(b"\xff\xd8") and x.data.endswith(b"\xff\xd9") for x in (a, b))
+    until(lambda: not web.cam.running)                                                     # nobody is watching
+    fake("import sys\nsys.exit('no route to s3cret')")
+    e = http.get("/api/camera.jpg")
+    assert e.status_code == 400 and "no route to ***" in e.json["error"]
+    args, address = real()
+    assert "s3cret" not in " ".join(args) and "s3cret" in address
 
 
 def test_slicer(tmp_path):

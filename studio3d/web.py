@@ -8,12 +8,13 @@ from urllib.parse import quote
 
 from flask import Flask, abort, jsonify, redirect, request, send_file
 
-from . import db, inventory, projects, purchases, slicer
-from .printer import Printer, PrinterError, discover
+from . import camera, db, inventory, projects, purchases, slicer
+from .printer import BUSY, Printer, PrinterError, discover
 
 log = logging.getLogger(__name__)
 app = Flask(__name__)
 printer = Printer()
+cam = camera.Camera()
 send_lock = threading.Lock()
 
 
@@ -23,6 +24,7 @@ class Problem(Exception):
 
 @app.errorhandler(Problem)
 @app.errorhandler(PrinterError)
+@app.errorhandler(camera.CameraError)
 @app.errorhandler(slicer.SliceError)
 @app.errorhandler(purchases.HomeError)
 @app.errorhandler(ValueError)
@@ -79,6 +81,15 @@ def state():
                       from usage u left join spools s on s.id = u.spool_id where u.at > ? and u.job_id is not null""", time.time() - 30 * 86400)
     return jsonify(revisions=revs, jobs=jobs, spools=db.spools(), month_g=round(month["g"]), month_cost=month["cost"], month_unpriced=round(month["unpriced"]), printer=printer.status(), unknown=printer.unknown(), presets=slicer.presets(),
                    projects=db.rows("select * from projects order by name"), home=bool(db.setting("home_key")), home_prices=bool(db.setting("home_prices_key")), home_projects=bool(db.setting("home_projects_key")), settings={"ip": db.setting("ip", ""), "serial": db.setting("serial", ""), "code_set": bool(db.setting("code"))})
+
+
+@app.get("/api/camera.jpg")
+def camera_picture():
+    """The next picture after the one numbered `after`: the page asks for them one by one."""
+    if not printer.status()["connected"] or printer.data.get("gcode_state") not in BUSY:
+        raise Problem("The camera is shown while something is printing")
+    n, jpeg = cam.picture(request.args.get("after", 0, int))
+    return jpeg, 200, {"Content-Type": "image/jpeg", "Cache-Control": "no-store", "X-Picture": str(n)}
 
 
 @app.get("/api/parts/<sha>.stl")

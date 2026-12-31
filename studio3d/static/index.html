@@ -49,12 +49,13 @@ form{display:grid;gap:14px}form label{display:grid;gap:4px}form label.check{disp
 .dot{display:inline-block;width:12px;height:12px;border-radius:50%;border:1px solid var(--soft);vertical-align:-1px;margin-right:6px}
 [hidden]{display:none!important}
 nav{display:flex;gap:4px 18px;flex-wrap:wrap}nav a{color:var(--soft);text-decoration:none;padding:8px 0;border-bottom:3px solid transparent}nav a:hover{color:var(--ink)}nav a[aria-current]{color:var(--ink);font-weight:650;border-color:var(--go)}
+#cam{margin-bottom:14px}#cam img{display:block;width:100%;aspect-ratio:1280/822;object-fit:contain;background:#000;border-radius:10px}
 .now{font-size:26px;font-weight:650;line-height:1.2}#now .bar{height:10px;border-radius:5px;margin:14px 0 8px}.loaded{display:flex;flex-wrap:wrap;gap:8px 28px;border-top:1px solid var(--line);margin-top:16px;padding-top:14px}
 p{margin:6px 0;max-width:70ch;white-space:pre-line}
 </style></head><body>
 <header><div><h1>3D Studio</h1><nav><a href="/">Printer</a><a href="/print">Ready to print</a><a href="/filament">Filament</a><a href="/inventory">Inventory</a></nav><div id="printer" aria-live="polite"></div><button id="settings" class="push">Settings</button></div></header>
 <main>
-<section data-page="/"><h2>Printer</h2><div id="now" class="card" aria-live="polite"></div></section>
+<section data-page="/"><h2>Printer</h2><div id="now" class="card" aria-live="polite"></div><div id="cam" hidden><img alt="Live picture from the printer's camera" hidden><p class="soft"></p></div></section>
 <section data-page="/print"><h2>Ready to print</h2><div id="new"></div></section>
 <section data-page="/filament"><div class="row"><h2>Filament</h2><span class="soft small" id="month"></span><button class="push" id="prices" hidden></button><button id="bought"></button><button id="addspool">Add a spool</button></div><p class="hot small" id="boughterr" role="alert"></p><div id="unknown"></div><div class="spools" id="spools"></div></section>
 <section data-page="/" style="margin-bottom:60px"><h2>Print history</h2><div id="jobs" class="scroll"></div></section>
@@ -119,9 +120,19 @@ function card(r){const c=pick(r),m=r.manifest,sp=c.spool??=best(r),pl=plans[r.id
 function drawPics(){document.querySelectorAll('[data-r]').forEach(el=>{const r=S.revisions.find(x=>x.id==el.dataset.r);const col=()=>S.spools.find(s=>s.id==pick(r).spool)?.color??'#c9a27a';el.querySelectorAll('canvas').forEach(cv=>{const sha=r.manifest.parts[cv.dataset.i].sha;picture(cv,sha,col());turn(cv,sha,col)})})}
 const page=()=>document.querySelector(`nav a[href="${location.pathname}"]`)?location.pathname:'/'
 function show(){document.querySelectorAll('[data-page]').forEach(x=>x.hidden=x.dataset.page!=page());$('#printer').hidden=page()=='/';document.querySelectorAll('nav a').forEach(a=>a.getAttribute('href')==page()?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'))}
-const go=to=>{if(to!=location.pathname)history.pushState(null,'',to);show();scrollTo(0,0)}
+// the camera: one picture after another, while something prints and this page is being looked at
+const camOn=()=>S?.printer.connected&&['RUNNING','PREPARE','PAUSE','SLICING'].includes(S.printer.state)&&page()=='/'&&!document.hidden
+let watching=false
+async function watch(){$('#cam').hidden=!camOn();if(watching||!camOn())return
+ watching=true;const img=$('#cam img'),msg=$('#cam p');let n=0;if(img.hidden)msg.textContent='Connecting to the camera…'
+ while(camOn()){try{let r;try{r=await fetch('/api/camera.jpg?after='+n)}catch{throw Error("3D Studio isn't answering. Is tank2 on?")}
+   if(!r.ok)throw Error((await r.json().catch(()=>({}))).error||`3D Studio answered with error ${r.status}`)
+   n=+r.headers.get('X-Picture');const old=img.src;img.src=URL.createObjectURL(await r.blob());await img.decode();if(old)URL.revokeObjectURL(old);img.hidden=false;msg.textContent=''}
+  catch(e){if(!camOn())break;img.hidden=true;msg.textContent=`No camera picture: ${e.message}`;await new Promise(r=>setTimeout(r,5000))}}
+ watching=false;$('#cam').hidden=!camOn();if(camOn())watch()}
+const go=to=>{if(to!=location.pathname)history.pushState(null,'',to);show();watch();scrollTo(0,0)}
 document.addEventListener('click',e=>{const a=e.target.closest('a[href^="/"]');if(!a||!document.querySelector(`nav a[href="${a.getAttribute('href')}"]`)||e.metaKey||e.ctrlKey||e.shiftKey)return;e.preventDefault();go(a.getAttribute('href'))})
-addEventListener('popstate',show);show()
+addEventListener('popstate',()=>{show();watch()});show()
 let last={}
 const put=(id,h)=>{if(last[id]===h)return false;last[id]=h;$(id).innerHTML=h;return true}
 function draw(){
@@ -133,6 +144,7 @@ function draw(){
   :`<div class="now">${job?.state=='sending'?`Sending ${esc(job.title)}`:'Ready'}</div>${p.state=='FINISH'||p.state=='FAILED'?`<p class="soft">Last print ${st.toLowerCase()}</p>`:''}`)
   +(p.connected&&p.faults?`<p class="hot">The printer reports ${p.faults==1?'a problem':p.faults+' problems'}. See its screen.</p>`:'')+(p.connected&&p.developer===false?'<p class="hot">Developer Mode is off, so prints can\'t be started from here. On the printer: Settings, LAN Only Mode, Developer Mode.</p>':'')
   +(p.connected&&full.length?`<div class="loaded">${full.map(x=>{const s=S.spools.find(s=>s.slot==x.id),c=s?.color??x.color;return`<div>${c?`<span class="dot" style="background:${esc(c)}"></span>`:''}${s?esc(s.name):`${esc(x.material)}, <a href="/filament">which spool?</a>`}<div class="soft small">${esc(x.name)}${x.name.includes('nozzle')||!x.nozzle?'':x.nozzle==1?', left nozzle':', right nozzle'}</div></div>`}).join('')}</div>`:''))
+ watch()
  const nw=S.revisions.filter(r=>r.state=='new')
  document.title=(nw.length?`(${nw.length}) `:'')+'3D Studio'
  $('nav a[href="/print"]').textContent='Ready to print'+(nw.length?` (${nw.length})`:'')

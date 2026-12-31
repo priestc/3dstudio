@@ -10,6 +10,7 @@ to print each new revision, slices it, prints it on the Bambu Lab H2D, and count
 - **Printing.** Straight to the printer over the network. One spool per print.
 - **What's loaded.** It reads the AMS and spool holders from the printer, and links each slot to the spool with that material and colour. When
   several spools fit, or none, it asks which one it is.
+- **Camera.** While something prints, the front page shows the printer's camera. It needs `ffmpeg` on the server, and LAN Mode Liveview on at the printer.
 - **Filament.** Each finished print's sliced weight comes off its spool. A stopped print counts for the share of its time that ran, which
   is an estimate; press Correct to change it. Prints started from Bambu Studio are listed too, with their grams to be filled in.
 
