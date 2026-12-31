@@ -3,6 +3,7 @@
 A web page between my projects and the 3D printer, at `http://3dstudio.lan`. It watches the projects installed on it, asks whether
 to print each new revision, slices it, prints it on the Bambu Lab H2D, and counts the filament.
 
+- **Pages.** The front page has the printer's state and the print history. Ready to print (new revisions and projects), Filament and Inventory have their own.
 - **Revisions.** It checks each project's GitHub repo every minute. A new revision is offered on the page.
 - **Only what changed.** Parts whose shape has already been printed are left out. Tick them to print them again.
 - **Slicing.** Done with Bambu Studio's own command line and H2D profiles, with a Textured PEI plate and 0.4 mm nozzles.

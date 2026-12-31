@@ -47,16 +47,20 @@ form{display:grid;gap:14px}form label{display:grid;gap:4px}form label.check{disp
 .plan{border-top:1px solid var(--line);margin-top:6px;padding-top:16px}
 #toast{position:fixed;inset:auto 16px 16px;max-width:640px;margin:auto;background:var(--hot);color:var(--card);padding:12px 16px;border-radius:8px;z-index:9;white-space:pre-line}
 .dot{display:inline-block;width:12px;height:12px;border-radius:50%;border:1px solid var(--soft);vertical-align:-1px;margin-right:6px}
+[hidden]{display:none!important}
+nav{display:flex;gap:4px 18px;flex-wrap:wrap}nav a{color:var(--soft);text-decoration:none;padding:8px 0;border-bottom:3px solid transparent}nav a:hover{color:var(--ink)}nav a[aria-current]{color:var(--ink);font-weight:650;border-color:var(--go)}
+.now{font-size:26px;font-weight:650;line-height:1.2}#now .bar{height:10px;border-radius:5px;margin:14px 0 8px}.loaded{display:flex;flex-wrap:wrap;gap:8px 28px;border-top:1px solid var(--line);margin-top:16px;padding-top:14px}
 p{margin:6px 0;max-width:70ch;white-space:pre-line}
 </style></head><body>
-<header><div><h1>3D Studio</h1><div id="printer" aria-live="polite"></div><button id="settings">Settings</button></div></header>
+<header><div><h1>3D Studio</h1><nav><a href="/">Printer</a><a href="/print">Ready to print</a><a href="/filament">Filament</a><a href="/inventory">Inventory</a></nav><div id="printer" aria-live="polite"></div><button id="settings" class="push">Settings</button></div></header>
 <main>
-<section><h2>Ready to print</h2><div id="new"></div></section>
-<section><div class="row"><h2>Filament</h2><span class="soft small" id="month"></span><button class="push" id="prices" hidden></button><button id="bought"></button><button id="addspool">Add a spool</button></div><p class="hot small" id="boughterr" role="alert"></p><div id="unknown"></div><div class="spools" id="spools"></div></section>
-<section><h2>Prints</h2><div id="jobs" class="scroll"></div></section>
-<section><div class="row"><h2>Projects</h2><button class="push" id="check">Check for revisions now</button><button id="addproject">Install a project</button></div><div id="projects"></div></section>
-<section><div class="row"><h2>Inventory</h2><span class="soft small">Things you have that can go into a print</span><button class="push" id="invhome"></button></div><p class="hot small" id="inverr" role="alert"></p><div id="inv"></div></section>
-<section id="older" style="margin-bottom:60px"></section>
+<section data-page="/"><h2>Printer</h2><div id="now" class="card" aria-live="polite"></div></section>
+<section data-page="/print"><h2>Ready to print</h2><div id="new"></div></section>
+<section data-page="/filament"><div class="row"><h2>Filament</h2><span class="soft small" id="month"></span><button class="push" id="prices" hidden></button><button id="bought"></button><button id="addspool">Add a spool</button></div><p class="hot small" id="boughterr" role="alert"></p><div id="unknown"></div><div class="spools" id="spools"></div></section>
+<section data-page="/" style="margin-bottom:60px"><h2>Print history</h2><div id="jobs" class="scroll"></div></section>
+<section data-page="/print"><div class="row"><h2>Projects</h2><button class="push" id="check">Check for revisions now</button><button id="addproject">Install a project</button></div><div id="projects"></div></section>
+<section data-page="/inventory" style="margin-bottom:60px"><div class="row"><h2>Inventory</h2><span class="soft small">Things you have that can go into a print</span><button class="push" id="invhome"></button></div><p class="hot small" id="inverr" role="alert"></p><div id="inv"></div></section>
+<section data-page="/print" id="older" style="margin-bottom:60px"></section>
 </main>
 <dialog id="dlg"></dialog><div id="toast" role="alert" hidden></div>
 <script type="module">
@@ -113,13 +117,26 @@ function card(r){const c=pick(r),m=r.manifest,sp=c.spool??=best(r),pl=plans[r.id
  ${pl.grams>pl.left?`<p class="hot">There isn't enough filament left on that spool.</p>`:''}
  <div class="row" style="margin-top:12px"><label class="row"><input type="checkbox" data-clear ${c.clear?'checked':''}>The bed is empty and clean</label><button class="go" data-do="print" ${c.clear?'':'disabled'}>Print it</button><a class="small" href="/api/jobs/${pl.id}/file">Download for Bambu Studio</a></div></div>`:''}</article>`}
 function drawPics(){document.querySelectorAll('[data-r]').forEach(el=>{const r=S.revisions.find(x=>x.id==el.dataset.r);const col=()=>S.spools.find(s=>s.id==pick(r).spool)?.color??'#c9a27a';el.querySelectorAll('canvas').forEach(cv=>{const sha=r.manifest.parts[cv.dataset.i].sha;picture(cv,sha,col());turn(cv,sha,col)})})}
+const page=()=>document.querySelector(`nav a[href="${location.pathname}"]`)?location.pathname:'/'
+function show(){document.querySelectorAll('[data-page]').forEach(x=>x.hidden=x.dataset.page!=page());$('#printer').hidden=page()=='/';document.querySelectorAll('nav a').forEach(a=>a.getAttribute('href')==page()?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'))}
+const go=to=>{if(to!=location.pathname)history.pushState(null,'',to);show();scrollTo(0,0)}
+document.addEventListener('click',e=>{const a=e.target.closest('a[href^="/"]');if(!a||!document.querySelector(`nav a[href="${a.getAttribute('href')}"]`)||e.metaKey||e.ctrlKey||e.shiftKey)return;e.preventDefault();go(a.getAttribute('href'))})
+addEventListener('popstate',show);show()
 let last={}
 const put=(id,h)=>{if(last[id]===h)return false;last[id]=h;$(id).innerHTML=h;return true}
 function draw(){
  const p=S.printer,on=['RUNNING','PREPARE','PAUSE','SLICING'].includes(p.state),st={RUNNING:'Printing',PREPARE:'Getting ready',PAUSE:'Paused',SLICING:'Getting ready',FINISH:'Finished',FAILED:'Stopped',IDLE:'Idle'}[p.state]??p.state
  put('#printer',!p.connected?`<span class="soft">${esc(p.error)}</span>`:on?`<div class="row small"><strong>${st}: ${esc(p.title)}</strong><span class="soft">${p.layers?`layer ${p.layer} of ${p.layers}, `:''}${p.minutes!=null?time(p.minutes*60)+' left':''}</span></div><div class="bar"><i style="width:${+p.percent||0}%"></i></div>`:`<strong>Printer ready</strong>${p.state=='FINISH'||p.state=='FAILED'?` <span class="soft small">last print ${st.toLowerCase()}</span>`:''}${p.developer===false?'<div class="hot small">Developer Mode is off, so prints can\'t be started from here. On the printer: Settings, LAN Only Mode, Developer Mode.</div>':''}`)
+ const job=S.jobs.find(j=>j.state=='printing'||j.state=='sending'),full=p.slots.filter(x=>x.material||S.spools.some(s=>s.slot==x.id))
+ put('#now',(!p.connected?`<div class="now">Not connected</div><p class="hot">${esc(p.error)}</p>`
+  :on?`<div class="now">${esc(job?.title??p.title)}</div><div class="bar"><i style="width:${+p.percent||0}%"></i></div><div class="row"><strong>${st}, ${+p.percent||0}%</strong><span class="soft">${[p.layers?`layer ${p.layer} of ${p.layers}`:'',p.minutes?`${time(p.minutes*60)} left`:'',job?.spool?`${esc(job.spool)}, ${g(job.est_g)}${job.cost!=null?`, ${usd(job.cost)}`:''}`:''].filter(Boolean).join(' &middot; ')}</span></div>`
+  :`<div class="now">${job?.state=='sending'?`Sending ${esc(job.title)}`:'Ready'}</div>${p.state=='FINISH'||p.state=='FAILED'?`<p class="soft">Last print ${st.toLowerCase()}</p>`:''}`)
+  +(p.connected&&p.faults?`<p class="hot">The printer reports ${p.faults==1?'a problem':p.faults+' problems'}. See its screen.</p>`:'')+(p.connected&&p.developer===false?'<p class="hot">Developer Mode is off, so prints can\'t be started from here. On the printer: Settings, LAN Only Mode, Developer Mode.</p>':'')
+  +(p.connected&&full.length?`<div class="loaded">${full.map(x=>{const s=S.spools.find(s=>s.slot==x.id),c=s?.color??x.color;return`<div>${c?`<span class="dot" style="background:${esc(c)}"></span>`:''}${s?esc(s.name):`${esc(x.material)}, <a href="/filament">which spool?</a>`}<div class="soft small">${esc(x.name)}${x.name.includes('nozzle')||!x.nozzle?'':x.nozzle==1?', left nozzle':', right nozzle'}</div></div>`}).join('')}</div>`:''))
  const nw=S.revisions.filter(r=>r.state=='new')
  document.title=(nw.length?`(${nw.length}) `:'')+'3D Studio'
+ $('nav a[href="/print"]').textContent='Ready to print'+(nw.length?` (${nw.length})`:'')
+ $('nav a[href="/filament"]').textContent='Filament'+(S.unknown.length?` (${S.unknown.length})`:'')
  if(put('#new',nw.map(card).join('')||`<p class="soft">${S.projects.length?'Nothing new. A revision shows up here within a minute of being pushed to GitHub.':'Install a project below to see its prints here.'}</p>`))drawPics()
  put('#bought',S.home?`Add from purchases${B?.length?` (${B.length})`:''}`:'Get my purchases from smart-home')
  put('#invhome',S.home_projects?'Disconnect smart-home':'Get my products from smart-home')
@@ -128,12 +145,12 @@ function draw(){
  $('#prices').textContent='Get prices from smart-home';$('#prices').hidden=!S.home||S.home_prices;$('#bought').classList.toggle('push',$('#prices').hidden)
  put('#unknown',S.unknown.map(x=>{const same=s=>s.material==x.material.toUpperCase().split(/[- ]/)[0],l=[...S.spools].sort((a,b)=>same(b)-same(a));return`<div class="card row"><span>${x.color?`<span class="dot" style="background:${esc(x.color)}"></span>`:''}The printer has ${esc(x.material)} in ${esc(x.name)}. Which spool is it?</span><select data-slot="${x.id}" aria-label="Spool in ${esc(x.name)}" style="width:auto;max-width:100%">${opts([['','Choose a spool'],...l.map(s=>[s.id,s.name])],'')}</select></div>`}).join(''))
  put('#spools',S.spools.map(s=>`<button class="spool" data-spool-id="${s.id}" aria-label="Edit ${esc(s.name)}">${ring(s)}<span><strong>${esc(s.name)}</strong><br>${g(s.left_g)} left<br><span class="soft small">${s.price!=null?`${usd(s.price)} for ${g(s.full_g)}<br>`:''}${esc(slotName(s.slot))}</span></span></button>`).join('')||'<p class="soft">No spools yet.</p>')
- put('#jobs',S.jobs.length?`<table><tr><th>Print<th>Filament<th class="n">Used<th class="n">Cost<th>Ended<th></tr>${S.jobs.map(j=>`<tr><td><strong>${esc(j.title)}</strong><br><span class="small ${j.state=='failed'?'hot':'soft'}">${{slicing:'Slicing',sending:'Sending to the printer',printing:`Printing, ${j.progress}%`,finished:'Finished',failed:'Failed'}[j.state]}${j.message?'. '+esc(j.message):''}</span><td>${j.spool?`<span class="dot" style="background:${esc(j.color)}"></span>${esc(j.spool)}`:'<span class="soft">not set</span>'}<td class="n">${j.ended?g(j.used_g):`${g(j.est_g)} planned`}<td class="n">${usd(j.cost)||'<span class="soft">?</span>'}<td class="soft small">${j.ended?when(j.ended):''}<td>${j.ended?`<button class="plain" data-use="${j.id}">Correct</button>`:''}</tr>`).join('')}</table>`:'<p class="soft">Nothing printed yet.</p>')
+ put('#jobs',S.jobs.length?`<table><tr><th>Print<th>Filament<th class="n">Used<th class="n">Cost<th>Ended<th></tr>${S.jobs.map(j=>`<tr><td><strong>${esc(j.title)}</strong><br><span class="small ${j.state=='failed'?'hot':'soft'}">${{slicing:'Slicing',sending:'Sending to the printer',printing:`Printing, ${j.progress}%`,finished:'Finished',failed:'Failed'}[j.state]}${j.message?'. '+esc(j.message):''}</span><td>${j.spool?`<span class="dot" style="background:${esc(j.color)}"></span>${esc(j.spool)}`:'<span class="soft">not set</span>'}<td class="n">${j.ended?g(j.used_g):`${g(j.est_g)} planned`}<td class="n">${usd(j.cost)||'<span class="soft">?</span>'}<td class="soft small">${j.ended?when(j.ended):''}<td>${j.ended?`<button class="plain" data-use="${j.id}">Correct</button>`:''}</tr>`).join('')}</table>`:'<p class="soft">Nothing printed yet. New prints are under <a href="/print">Ready to print</a>.</p>')
  put('#projects',S.projects.map(x=>`<div class="card row"><div><strong>${esc(x.name)}</strong><div class="soft small">${esc(x.url)}${x.checked?`, checked ${when(x.checked)}`:''}</div>${x.error?`<p class="hot small">${esc(x.error)}</p>`:''}</div><button class="plain push" data-drop="${x.id}">Remove</button></div>`).join('')||'<p class="soft">No projects installed.</p>')
  const old=S.revisions.filter(r=>r.state=='skipped'||r.state=='printed')
  put('#older',old.length?`<h2>Earlier revisions</h2>${old.map(r=>`<div class="row" style="padding:6px 0"><span>${esc(r.manifest.title)}, revision ${r.revision}</span><span class="soft small">${r.state}</span><button class="plain" data-again="${r.id}">Offer again</button></div>`).join('')}`:'')
 }
-async function load(force){try{S=await api('GET','/api/state');if(force)last['#new']=null;draw()}catch(e){put('#printer',`<span class="hot">${esc(e.message)}</span>`)}}
+async function load(force){try{S=await api('GET','/api/state');if(force)last['#new']=null;draw()}catch(e){put('#printer',`<span class="hot">${esc(e.message)}</span>`);put('#now',`<p class="hot">${esc(e.message)}</p>`)}}
 
 // ---- doing things
 $('#new').onchange=e=>{const el=e.target.closest('[data-r]'),r=S.revisions.find(x=>x.id==el.dataset.r),c=pick(r),d=e.target.dataset,P=r.manifest.parts
@@ -144,7 +161,7 @@ $('#new').onchange=e=>{const el=e.target.closest('[data-r]'),r=S.revisions.find(
  const key=e.target.getAttributeNames().find(a=>a.startsWith('data-')),v=e.target.getAttribute(key);draw();document.querySelector(`[data-r="${r.id}"] [${key}="${v}"]`)?.focus()}
 $('#new').onclick=e=>{const b=e.target.closest('[data-do]');if(!b)return;const id=+b.closest('[data-r]').dataset.r,r=S.revisions.find(x=>x.id==id),c=pick(r),d=b.dataset.do
  if(d=='slice'){busy[id]=true;draw();act(null,async()=>{try{plans={};plans[id]=await api('POST',`/api/revisions/${id}/slice`,{parts:c.parts,spool:c.spool})}finally{delete busy[id];last['#new']=null;draw()}})}
- else if(d=='print')act(b,async()=>{await api('POST',`/api/jobs/${plans[id].id}/print`,{bed_clear:c.clear});delete plans[id];c.clear=false})
+ else if(d=='print')act(b,async()=>{await api('POST',`/api/jobs/${plans[id].id}/print`,{bed_clear:c.clear});delete plans[id];c.clear=false;go('/')})
  else act(b,()=>api('POST',`/api/revisions/${id}/state`,{state:d}))}
 const dlg=$('#dlg'),ask=(title,body,go,ok='Save')=>{dlg.className='';dlg.innerHTML=`<form method="dialog"><h3>${title}</h3>${body}<p class="hot small" role="alert"></p><div class="row"><button class="go" value="ok">${ok}</button><button type="button" data-close>Cancel</button></div></form>`
  const f=dlg.querySelector('form');dlg.querySelector('[data-close]').onclick=()=>dlg.close();f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector('.go');b.disabled=true;try{await go(Object.fromEntries(new FormData(f)));dlg.close();await load(true)}catch(x){f.querySelector('[role=alert]').textContent=x.message}finally{b.disabled=false}};dlg.showModal();return f}
@@ -185,5 +202,5 @@ $('#check').onclick=e=>act(e.target,()=>api('POST','/api/projects/check'))
 $('#older').onclick=e=>{const b=e.target.closest('[data-again]');if(b)act(b,()=>api('POST',`/api/revisions/${b.dataset.again}/state`,{state:'new'}))}
 $('#settings').onclick=()=>{const s=S.settings,f=ask('Printer',`<label>Address<input name="ip" required value="${esc(s.ip)}"></label><label>Serial number<input name="serial" required value="${esc(s.serial)}"></label><button type="button" data-find style="justify-self:start">Find the printer</button><label>Access code<input name="code" type="password" autocomplete="off" placeholder="${s.code_set?'saved, leave empty to keep it':''}" ${s.code_set?'':'required'}></label><p class="soft small">On the printer, open Settings, LAN Only Mode. Copy the access code from there and turn on Developer Mode.</p>`,d=>api('POST','/api/settings',d))
  f.querySelector('[data-find]').onclick=async e=>{const b=e.target;b.disabled=true;b.textContent='Listening…';try{const p=await api('POST','/api/printer/find');f.ip.value=p.ip;f.serial.value=p.serial}catch(x){f.querySelector('[role=alert]').textContent=x.message}b.disabled=false;b.textContent='Find the printer'}}
-load().then(async()=>{const[k,v]=location.hash.slice(1).split('=');if(k)history.replaceState(null,'','/');if(k=='problem')say(decodeURIComponent(v));loadInv().then(()=>{if(k=='inventory')$('#invhome').scrollIntoView()});await loadBought();if(k=='bought'&&B)boughtForm()});setInterval(loadBought,36e5);setInterval(loadInv,36e5);setInterval(()=>{if(!document.hidden)load()},3000);document.onvisibilitychange=()=>document.hidden||load()
+load().then(async()=>{const[k,v]=location.hash.slice(1).split('=');if(k)history.replaceState(null,'',location.pathname);if(k=='problem')say(decodeURIComponent(v));loadInv();await loadBought();if(k=='bought'&&B)boughtForm()});setInterval(loadBought,36e5);setInterval(loadInv,36e5);setInterval(()=>{if(!document.hidden)load()},3000);document.onvisibilitychange=()=>document.hidden||load()
 </script></body></html>

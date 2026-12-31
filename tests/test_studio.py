@@ -325,7 +325,7 @@ def test_each_access_has_its_own_key(http, monkeypatch):
     assert "scope=projects" in to and http.get("/home/connect?scope=all").status_code == 400
     http.get("/home/connect?scope=projects")
     asked = json.loads(db.setting("home_asked"))
-    assert http.get(f"/home/back?state={asked['state']}&code=c").headers["Location"].endswith("/#inventory")
+    assert http.get(f"/home/back?state={asked['state']}&code=c").headers["Location"].endswith("/inventory") and http.get("/inventory").status_code == http.get("/filament").status_code == http.get("/print").status_code == 200
     assert (db.setting("home_key"), db.setting("home_projects_key")) == ("f", "p")
     http.post("/api/home/disconnect", json={"scope": "projects"})
     assert (db.setting("home_key"), db.setting("home_projects_key")) == ("f", "")

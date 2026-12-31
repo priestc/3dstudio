@@ -59,7 +59,11 @@ def number(v, what, low=0, high=100000):
 
 
 @app.get("/")
+@app.get("/print")
+@app.get("/filament")
+@app.get("/inventory")
 def page():
+    """One file with every page in it: it shows the one in the address."""
     r = send_file("static/index.html")
     r.headers["Cache-Control"] = "no-cache"
     return r
@@ -297,14 +301,14 @@ def home_back():
     try:
         got = purchases.finish(request.args.get("state"), request.args.get("code"))
     except purchases.HomeError as e:
-        return redirect("/#problem=" + quote(str(e)))
+        return redirect("/filament#problem=" + quote(str(e)))
     if got == "filament_prices":
         try:
             purchases.price_spools()
         except purchases.HomeError as e:
-            return redirect("/#problem=" + quote(str(e)))
-        return redirect("/#prices")
-    return redirect("/#bought" if got == "filament" else "/#inventory")
+            return redirect("/filament#problem=" + quote(str(e)))
+        return redirect("/filament")
+    return redirect("/filament#bought" if got == "filament" else "/inventory")
 
 
 @app.get("/api/bought")
