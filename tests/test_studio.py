@@ -241,6 +241,37 @@ def test_slicer(tmp_path):
         slicer.slice_parts([(tmp_path / "big.stl", "Big", 1)], {}, "Generic PLA", "#000000", 1, tmp_path / "x.3mf")
 
 
+def test_items(http, tmp_path):
+    http.post("/api/spools", json={"name": "s", "preset": "Generic PLA", "color": "#1b1b1b", "left": 1000, "slot": "0", "price": 20, "full_g": 1000})
+    repo = Repo(tmp_path / "proj")
+    repo.push(1, {"a": (box(20, 20, 5), 1)})
+    http.post("/api/projects", json={"url": f"file://{repo.path}"})
+    item = lambda: http.get("/api/items").json["items"][0]
+    assert http.get("/api/items").json["items"] == [] and http.post("/api/items/1/thing/done", json={"done": True}).status_code == 400
+    end = lambda cmd, **k: web.printer.report({"subtask_name": cmd["subtask_name"], **k})
+    plan, cmd = printing(http)
+    assert item()["test"]["prints"] == 0                                 # not while it's printing
+    end(cmd, gcode_state="RUNNING", mc_percent=50)
+    end(cmd, gcode_state="FAILED")
+    _, cmd = printing(http)
+    end(cmd, gcode_state="FINISH")
+    one = plan["grams"] * .02
+    i = item()
+    assert i["test"]["prints"] == 2 and i["test"]["cost"] == pytest.approx(1.5 * one, abs=.001) and i["product"] is None and i["final"]["prints"] == 0
+    repo.push(2, {"a": (box(20, 20, 6), 2)}, 'kind="final"')
+    http.post("/api/projects/check", json={})
+    plan2, cmd = printing(http)
+    end(cmd, gcode_state="FINISH")
+    i = item()
+    assert (i["product"], i["done"], i["final"]["prints"], i["unpriced"], i["before"]) == (2, False, 1, False, 0) and [r["revision"] for r in i["revisions"]] == [2, 1]
+    assert i["test"]["cost"] == pytest.approx(1.5 * one, abs=.001) and i["final"]["cost"] == pytest.approx(plan2["grams"] * .02)
+    assert http.post("/api/items/1/thing/done", json={"done": True}).status_code == 200 and item()["done"]
+    assert http.get("/items").status_code == http.get("/item/proj/thing").status_code == 200
+    repo.push(3, {"a": (box(20, 20, 7), 3)}, 'kind="final"')
+    http.post("/api/projects/check", json={})
+    assert not item()["done"] and item()["product"] == 2                 # a newer revision opens it again
+
+
 def test_spots():
     box, used = [150, 135, 200, 185], []
     assert slicer.choose_spot(box, used) == (0, 0)                      # a new plate: stay in the middle

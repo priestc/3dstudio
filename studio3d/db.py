@@ -20,6 +20,7 @@ create table if not exists usage(id integer primary key, spool_id integer, job_i
 create table if not exists have(project_id integer, slug text, sha text, primary key(project_id, slug, sha));
 create table if not exists bought(key text primary key, spool_id integer);
 create table if not exists stock(product_id integer primary key, count integer, bought integer, note text, hidden integer);
+create table if not exists done(project_id integer references projects(id) on delete cascade, slug text, revision integer, at real, primary key(project_id, slug));
 create table if not exists settings(key text primary key, value text);
 """
 

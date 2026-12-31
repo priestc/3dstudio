@@ -8,7 +8,7 @@ from urllib.parse import quote
 
 from flask import Flask, abort, jsonify, redirect, request, send_file
 
-from . import camera, db, inventory, projects, purchases, slicer
+from . import camera, db, inventory, items, projects, purchases, slicer
 from .printer import BUSY, Printer, PrinterError, discover
 
 log = logging.getLogger(__name__)
@@ -64,7 +64,9 @@ def number(v, what, low=0, high=100000):
 @app.get("/print")
 @app.get("/filament")
 @app.get("/inventory")
-def page():
+@app.get("/items")
+@app.get("/item/<project>/<slug>")
+def page(**_):
     """One file with every page in it: it shows the one in the address."""
     r = send_file("static/index.html")
     r.headers["Cache-Control"] = "no-cache"
@@ -81,6 +83,17 @@ def state():
                       from usage u left join spools s on s.id = u.spool_id where u.at > ? and u.job_id is not null""", time.time() - 30 * 86400)
     return jsonify(revisions=revs, jobs=jobs, spools=db.spools(), month_g=round(month["g"]), month_cost=month["cost"], month_unpriced=round(month["unpriced"]), printer=printer.status(), unknown=printer.unknown(), presets=slicer.presets(),
                    projects=db.rows("select * from projects order by name"), home=bool(db.setting("home_key")), home_prices=bool(db.setting("home_prices_key")), home_projects=bool(db.setting("home_projects_key")), settings={"ip": db.setting("ip", ""), "serial": db.setting("serial", ""), "code_set": bool(db.setting("code"))})
+
+
+@app.get("/api/items")
+def list_items():
+    return jsonify(items=items.items())
+
+
+@app.post("/api/items/<int:project>/<slug>/done")
+def item_done(project, slug):
+    items.mark(project, slug, request.json.get("done") is True)
+    return jsonify(ok=True)
 
 
 @app.get("/api/camera.jpg")

@@ -38,7 +38,8 @@ input[type=color]{padding:3px}
 .spool{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;display:flex;gap:14px;align-items:center;text-align:left;width:100%}
 .spool svg{width:64px;flex:none}.spool img{width:64px;height:64px;object-fit:contain;background:#fff;border-radius:6px;flex:none}.spool span{min-width:0;overflow-wrap:anywhere}
 dialog.wide{width:min(720px,calc(100vw - 32px))}.buy{border-top:1px solid var(--line);padding-top:12px}.buy .row{min-height:44px;flex-wrap:nowrap}.buy .row label{display:flex;gap:10px;align-items:center;flex:1;min-width:0}.buy input[type=number]{width:92px;flex:none}
-#boughterr:empty,#inverr:empty{display:none}
+#boughterr:empty,#inverr:empty,#itemserr:empty{display:none}
+a{color:inherit;text-underline-offset:3px}
 table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:9px 12px 9px 0;border-bottom:1px solid var(--line);vertical-align:top}th{font-weight:500;color:var(--soft);font-size:14px}.n{text-align:right;white-space:nowrap}
 .scroll{overflow-x:auto}
 dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);padding:24px;width:min(480px,calc(100vw - 32px))}
@@ -50,13 +51,18 @@ form{display:grid;gap:14px}form label{display:grid;gap:4px}form label.check{disp
 [hidden]{display:none!important}
 nav{display:flex;gap:4px 18px;flex-wrap:wrap}nav a{color:var(--soft);text-decoration:none;padding:8px 0;border-bottom:3px solid transparent}nav a:hover{color:var(--ink)}nav a[aria-current]{color:var(--ink);font-weight:650;border-color:var(--go)}
 #cam{margin-bottom:14px}#cam img{display:block;width:100%;aspect-ratio:1280/822;object-fit:contain;background:#000;border-radius:10px}
+.tag{display:inline-block;border-radius:5px;padding:1px 8px;font-size:14px;background:var(--well);color:var(--soft)}.tag.go{background:var(--go);color:var(--go-ink)}
+.sums{display:flex;flex-wrap:wrap;gap:14px 44px}.sums strong{display:block;font-size:26px;line-height:1.2}
+#item .parts{grid-template-columns:repeat(auto-fill,150px)}#item h3 .tag,#items .tag{margin-left:6px;font-weight:500}
 .now{font-size:26px;font-weight:650;line-height:1.2}#now .bar{height:10px;border-radius:5px;margin:14px 0 8px}.loaded{display:flex;flex-wrap:wrap;gap:8px 28px;border-top:1px solid var(--line);margin-top:16px;padding-top:14px}
 p{margin:6px 0;max-width:70ch;white-space:pre-line}
 </style></head><body>
-<header><div><h1>3D Studio</h1><nav><a href="/">Printer</a><a href="/print">Ready to print</a><a href="/filament">Filament</a><a href="/inventory">Inventory</a></nav><div id="printer" aria-live="polite"></div><button id="settings" class="push">Settings</button></div></header>
+<header><div><h1>3D Studio</h1><nav><a href="/">Printer</a><a href="/print">Ready to print</a><a href="/items">Items</a><a href="/filament">Filament</a><a href="/inventory">Inventory</a></nav><div id="printer" aria-live="polite"></div><button id="settings" class="push">Settings</button></div></header>
 <main>
 <section data-page="/"><h2>Printer</h2><div id="now" class="card" aria-live="polite"></div><div id="cam" hidden><img alt="Live picture from the printer's camera" hidden><p class="soft"></p></div></section>
 <section data-page="/print"><h2>Ready to print</h2><div id="new"></div></section>
+<section data-page="/items" style="margin-bottom:60px"><h2>Items</h2><p class="hot small" id="itemserr" role="alert"></p><div id="items"></div></section>
+<section data-page="/item" style="margin-bottom:60px"><div id="item"></div></section>
 <section data-page="/filament"><div class="row"><h2>Filament</h2><span class="soft small" id="month"></span><button class="push" id="prices" hidden></button><button id="bought"></button><button id="addspool">Add a spool</button></div><p class="hot small" id="boughterr" role="alert"></p><div id="unknown"></div><div class="spools" id="spools"></div></section>
 <section data-page="/" style="margin-bottom:60px"><h2>Print history</h2><div id="jobs" class="scroll"></div></section>
 <section data-page="/print"><div class="row"><h2>Projects</h2><button class="push" id="check">Check for revisions now</button><button id="addproject">Install a project</button></div><div id="projects"></div></section>
@@ -121,8 +127,8 @@ function card(r){const c=pick(r),m=r.manifest,sp=c.spool??=best(r),pl=plans[r.id
  ${pl.grams>pl.left?`<p class="hot">There isn't enough filament left on that spool.</p>`:''}
  <div class="row" style="margin-top:12px"><label class="row"><input type="checkbox" data-clear ${c.clear?'checked':''}>The bed is empty and clean</label><button class="go" data-do="print" ${c.clear?'':'disabled'}>Print it</button><a class="small" href="/api/jobs/${pl.id}/file">Download for Bambu Studio</a></div></div>`:''}</article>`}
 function drawPics(){document.querySelectorAll('[data-r]').forEach(el=>{const r=S.revisions.find(x=>x.id==el.dataset.r);const col=()=>S.spools.find(s=>s.id==pick(r).spool)?.color??'#c9a27a';el.querySelectorAll('canvas').forEach(cv=>{const sha=r.manifest.parts[cv.dataset.i].sha;picture(cv,sha,col());turn(cv,sha,col)})})}
-const page=()=>document.querySelector(`nav a[href="${location.pathname}"]`)?location.pathname:'/'
-function show(){document.querySelectorAll('[data-page]').forEach(x=>x.hidden=x.dataset.page!=page());$('#printer').hidden=page()=='/';document.querySelectorAll('nav a').forEach(a=>a.getAttribute('href')==page()?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'))}
+const page=()=>document.querySelector(`nav a[href="${location.pathname}"]`)?location.pathname:location.pathname.startsWith('/item/')?'/item':'/'
+function show(){document.querySelectorAll('[data-page]').forEach(x=>x.hidden=x.dataset.page!=page());$('#printer').hidden=page()=='/';document.querySelectorAll('nav a').forEach(a=>a.getAttribute('href')==(page()=='/item'?'/items':page())?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'))}
 // the camera: one picture after another, while something prints and this page is being looked at
 const camOn=()=>S?.printer.connected&&['RUNNING','PREPARE','PAUSE','SLICING'].includes(S.printer.state)&&page()=='/'&&!document.hidden
 let watching=false
@@ -133,9 +139,32 @@ async function watch(){$('#cam').hidden=!camOn();if(watching||!camOn())return
    n=+r.headers.get('X-Picture');const old=img.src;img.src=URL.createObjectURL(await r.blob());await img.decode();if(old)URL.revokeObjectURL(old);img.hidden=false;msg.textContent=''}
   catch(e){if(!camOn())break;img.hidden=true;msg.textContent=`No camera picture: ${e.message}`;await new Promise(r=>setTimeout(r,5000))}}
  watching=false;$('#cam').hidden=!camOn();if(camOn())watch()}
-const go=to=>{if(to!=location.pathname)history.pushState(null,'',to);show();watch();scrollTo(0,0)}
-document.addEventListener('click',e=>{const a=e.target.closest('a[href^="/"]');if(!a||!document.querySelector(`nav a[href="${a.getAttribute('href')}"]`)||e.metaKey||e.ctrlKey||e.shiftKey)return;e.preventDefault();go(a.getAttribute('href'))})
-addEventListener('popstate',()=>{show();watch()});show()
+const go=to=>{if(to!=location.pathname)history.pushState(null,'',to);show();watch();loadItems();scrollTo(0,0)}
+document.addEventListener('click',e=>{const a=e.target.closest('a[href^="/"]');if(!a||!(a.pathname.startsWith('/item/')||document.querySelector(`nav a[href="${a.getAttribute('href')}"]`))||e.metaKey||e.ctrlKey||e.shiftKey)return;e.preventDefault();go(a.getAttribute('href'))})
+addEventListener('popstate',()=>{show();watch();loadItems()});show()
+// ---- items: everything printed, with its revisions and what they cost
+let T=null
+const itemUrl=i=>`/item/${encodeURIComponent(i.project)}/${encodeURIComponent(i.slug)}`
+const revLink=(r,text)=>r?`<a href="${itemUrl(r)}">${text}</a>`:text
+const n=(x,w)=>`${x} ${w}${x==1?'':'s'}`
+const itemTag=i=>i.done?'<span class="tag go">Done</span>':''
+const gaps=i=>[i.before?`${i.before==1?'Revision 1 was':`Revisions 1 to ${i.before} were`} made before 3D Studio knew this project.`:'',i.revisions.some(r=>r.unknown)?'Some revisions were printed outside 3D Studio.':'',i.unpriced?'Some prints have no grams or no spool price.':''].filter(Boolean)
+function drawItems(){
+ if(page()=='/items')put('#items',T.map(i=>`<a class="card row" href="${itemUrl(i)}" style="color:inherit;text-decoration:none"><div><strong>${esc(i.title)}</strong>${itemTag(i)}<div class="soft small">${esc(i.project)}, ${n(i.revisions.length,'revision')}</div></div><div class="push small" style="text-align:right">${i.test.prints?`${usd(i.test.cost)} in test prints<br>`:''}${i.final.prints?`${usd(i.final.cost)} for the final one`:'no final version yet'}</div></a>`).join('')||'<p class="soft">Nothing printed yet.</p>')
+ if(page()!='/item')return
+ const i=T.find(i=>itemUrl(i)==location.pathname)
+ if(!i)return put('#item','<h2>Not found</h2><p>No item with this address has been printed. <a href="/items">See all items</a></p>')
+ const g0=gaps(i)
+ if(put('#item',`<div class="row" style="margin:36px 0 12px"><h2 style="margin:0">${esc(i.title)}${itemTag(i)}</h2><span class="soft small">${esc(i.project)}</span><button class="push" data-done="${i.done?0:1}">${i.done?'Open it again':'Mark as done'}</button></div>
+ <div class="card"><div class="sums"><div><strong>${usd(i.test.cost)}</strong>in test prints<div class="soft small">${n(i.test.prints,'print')}, ${g(i.test.grams)}</div></div><div><strong>${i.final.prints?usd(i.final.cost):'&ndash;'}</strong>${i.final.prints?`for the final version, revision ${i.product}`:'no final version printed yet'}${i.final.prints?`<div class="soft small">${n(i.final.prints,'print')}, ${g(i.final.grams)}</div>`:''}</div><div><strong>${usd(i.test.cost+i.final.cost)}</strong>in total<div class="soft small">filament only</div></div></div>
+ ${g0.length?`<p class="soft small">It cost more than this: ${esc(g0.join(' '))}</p>`:''}</div>
+ <h2>Revisions</h2>${i.revisions.map(r=>`<article class="card"><div class="row"><h3>Revision ${r.revision}<span class="tag ${r.product?'go':''}">${r.product?'Final':r.kind=='final'?'Meant as final':'Test'}</span></h3><span class="soft small push">${{new:'ready to print',printing:'printing now',skipped:'skipped',replaced:'never printed, replaced by a newer one',printed:'printed'}[r.state]??esc(r.state)}</span></div>
+ ${r.notes?`<p>${esc(r.notes)}</p>`:''}<div class="parts">${r.parts.map(p=>`<div class="part"><canvas data-sha="${p.sha}" data-color="${esc(r.prints.at(-1)?.color??'#c9a27a')}" width="480" height="360"></canvas><span class="small">${esc(p.name)}${p.count>1?`, ${p.count} copies`:''}</span></div>`).join('')}</div>
+ ${r.prints.length?`<div class="scroll"><table><tr><th>Print<th>Filament<th class="n">Used<th class="n">Cost</tr>${r.prints.map(p=>`<tr><td>${{finished:'Finished',failed:'Failed',printing:`Printing, ${p.progress}%`,sending:'Sending to the printer'}[p.state]}${p.ended?`, ${when(p.ended)}`:''}${p.message?`<br><span class="small ${p.state=='failed'?'hot':'soft'}">${esc(p.message)}</span>`:''}<td>${p.spool?`<span class="dot" style="background:${esc(p.color)}"></span>${esc(p.spool)}`:'<span class="soft">not set</span>'}<td class="n">${p.ended?g(p.used_g):`${g(p.est_g)} planned`}<td class="n">${usd(p.cost)||'?'}</tr>`).join('')}</table></div>`:r.unknown?'<p class="soft">Printed outside 3D Studio, so its cost isn\'t known.</p>':''}</article>`).join('')}`))
+  document.querySelectorAll('#item canvas').forEach(cv=>{picture(cv,cv.dataset.sha,cv.dataset.color);turn(cv,cv.dataset.sha,()=>cv.dataset.color)})
+}
+async function loadItems(){if(!['/items','/item'].includes(page()))return;try{T=(await api('GET','/api/items')).items;$('#itemserr').textContent='';drawItems()}catch(e){if(page()=='/items')$('#itemserr').textContent=e.message;else{put('#item',`<p class="hot">${esc(e.message)}</p>`)}}}
+$('#item').onclick=e=>{const b=e.target.closest('[data-done]');if(!b)return;const i=T.find(i=>itemUrl(i)==location.pathname);act(b,async()=>{await api('POST',`/api/items/${i.project_id}/${encodeURIComponent(i.slug)}/done`,{done:b.dataset.done=='1'});await loadItems()})}
 let last={}
 const put=(id,h)=>{if(last[id]===h)return false;last[id]=h;$(id).innerHTML=h;return true}
 function draw(){
@@ -161,12 +190,12 @@ function draw(){
  $('#prices').textContent='Get prices from smart-home';$('#prices').hidden=!S.home||S.home_prices;$('#bought').classList.toggle('push',$('#prices').hidden)
  put('#unknown',S.unknown.map(x=>{const same=s=>s.material==x.material.toUpperCase().split(/[- ]/)[0],l=[...S.spools].sort((a,b)=>same(b)-same(a));return`<div class="card row"><span>${x.color?`<span class="dot" style="background:${esc(x.color)}"></span>`:''}The printer has ${esc(x.material)} in ${esc(x.name)}. Which spool is it?</span><select data-slot="${x.id}" aria-label="Spool in ${esc(x.name)}" style="width:auto;max-width:100%">${opts([['','Choose a spool'],...l.map(s=>[s.id,s.name])],'')}</select></div>`}).join(''))
  put('#spools',S.spools.map(s=>`<button class="spool" data-spool-id="${s.id}" aria-label="Edit ${esc(s.name)}">${ring(s)}<span><strong>${esc(s.name)}</strong><br>${g(s.left_g)} left<br><span class="soft small">${s.price!=null?`${usd(s.price)} for ${g(s.full_g)}<br>`:''}${esc(slotName(s.slot))}</span></span></button>`).join('')||'<p class="soft">No spools yet.</p>')
- put('#jobs',S.jobs.length?`<table><tr><th>Print<th>Filament<th class="n">Used<th class="n">Cost<th>Ended<th></tr>${S.jobs.map(j=>`<tr><td><strong>${esc(j.title)}</strong><br><span class="small ${j.state=='failed'?'hot':'soft'}">${{slicing:'Slicing',sending:'Sending to the printer',printing:`Printing, ${j.progress}%`,finished:'Finished',failed:'Failed'}[j.state]}${j.message?'. '+esc(j.message):''}</span><td>${j.spool?`<span class="dot" style="background:${esc(j.color)}"></span>${esc(j.spool)}`:'<span class="soft">not set</span>'}<td class="n">${j.ended?g(j.used_g):`${g(j.est_g)} planned`}<td class="n">${usd(j.cost)||'<span class="soft">?</span>'}<td class="soft small">${j.ended?when(j.ended):''}<td>${j.ended?`<button class="plain" data-use="${j.id}">Correct</button>`:''}</tr>`).join('')}</table>`:'<p class="soft">Nothing printed yet. New prints are under <a href="/print">Ready to print</a>.</p>')
+ put('#jobs',S.jobs.length?`<table><tr><th>Print<th>Filament<th class="n">Used<th class="n">Cost<th>Ended<th></tr>${S.jobs.map(j=>`<tr><td><strong>${revLink(S.revisions.find(r=>r.id==j.revision_id),esc(j.title))}</strong><br><span class="small ${j.state=='failed'?'hot':'soft'}">${{slicing:'Slicing',sending:'Sending to the printer',printing:`Printing, ${j.progress}%`,finished:'Finished',failed:'Failed'}[j.state]}${j.message?'. '+esc(j.message):''}</span><td>${j.spool?`<span class="dot" style="background:${esc(j.color)}"></span>${esc(j.spool)}`:'<span class="soft">not set</span>'}<td class="n">${j.ended?g(j.used_g):`${g(j.est_g)} planned`}<td class="n">${usd(j.cost)||'<span class="soft">?</span>'}<td class="soft small">${j.ended?when(j.ended):''}<td>${j.ended?`<button class="plain" data-use="${j.id}">Correct</button>`:''}</tr>`).join('')}</table>`:'<p class="soft">Nothing printed yet. New prints are under <a href="/print">Ready to print</a>.</p>')
  put('#projects',S.projects.map(x=>`<div class="card row"><div><strong>${esc(x.name)}</strong><div class="soft small">${esc(x.url)}${x.checked?`, checked ${when(x.checked)}`:''}</div>${x.error?`<p class="hot small">${esc(x.error)}</p>`:''}</div><button class="plain push" data-drop="${x.id}">Remove</button></div>`).join('')||'<p class="soft">No projects installed.</p>')
  const old=S.revisions.filter(r=>r.state=='skipped'||r.state=='printed')
- put('#older',old.length?`<h2>Earlier revisions</h2>${old.map(r=>`<div class="row" style="padding:6px 0"><span>${esc(r.manifest.title)}, revision ${r.revision}</span><span class="soft small">${r.state}</span><button class="plain" data-again="${r.id}">Offer again</button></div>`).join('')}`:'')
+ put('#older',old.length?`<h2>Earlier revisions</h2>${old.map(r=>`<div class="row" style="padding:6px 0"><span>${revLink(r.state=='printed'&&r,`${esc(r.manifest.title)}, revision ${r.revision}`)}</span><span class="soft small">${r.state}</span><button class="plain" data-again="${r.id}">Offer again</button></div>`).join('')}`:'')
 }
-async function load(force){try{S=await api('GET','/api/state');if(force)last['#new']=null;draw()}catch(e){put('#printer',`<span class="hot">${esc(e.message)}</span>`);put('#now',`<p class="hot">${esc(e.message)}</p>`)}}
+async function load(force){try{S=await api('GET','/api/state');if(force)last['#new']=null;draw();loadItems()}catch(e){put('#printer',`<span class="hot">${esc(e.message)}</span>`);put('#now',`<p class="hot">${esc(e.message)}</p>`)}}
 
 // ---- doing things
 $('#new').onchange=e=>{const el=e.target.closest('[data-r]'),r=S.revisions.find(x=>x.id==el.dataset.r),c=pick(r),d=e.target.dataset,P=r.manifest.parts
