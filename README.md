@@ -9,6 +9,8 @@ to print each new revision, slices it, prints it on the Bambu Lab H2D, and count
 - **Slicing.** Done with Bambu Studio's own command line and H2D profiles, with a Textured PEI plate and 0.4 mm nozzles.
 - **Items.** Each thing printed has its own page, with all its revisions and prints, and what the test prints cost on the way to the final version.
   Mark it as done when it needs no more revisions; a newer revision opens it again.
+- **Prompt Claude.** An item's page has a link that starts a Claude Code session about it in Claude Desktop, in your own copy of its repo, so it can
+  commit. Under Settings, fill in the folder your repos are in. Claude asks to confirm the folder, and sends nothing until you do.
 - **Place on the plate.** Each print goes where the fewest earlier ones were, to spread the wear. ABS, ASA and nylon stay in the middle, as they warp.
 - **Pauses.** A part can stop the print to have a nut or magnet dropped in. The page says what to do, before and during the print.
 - **Printing.** Straight to the printer over the network. One spool per print.

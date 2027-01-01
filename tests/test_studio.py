@@ -286,6 +286,15 @@ def test_items(http, tmp_path):
         projects.read_manifest(f, repo.path)
 
 
+def test_clones(http, monkeypatch):
+    monkeypatch.setattr(web.printer, "start", lambda: None)
+    save = lambda **k: http.post("/api/settings", json={"ip": "10.0.0.2", "serial": SER, **k}).status_code
+    get = lambda: http.get("/api/items").json["clones"]
+    assert get() == "" and save(clones="/Users/me/My repos/") == 200 and get() == "/Users/me/My repos"
+    assert save(clones="repos") == save(clones="/a/../b") == 400 and save() == 200 and get() == "/Users/me/My repos"
+    assert http.get("/api/state").json["settings"]["clones"] == get() and save(clones="") == 200 and get() == ""
+
+
 def test_spots():
     box, used = [150, 135, 200, 185], []
     assert slicer.choose_spot(box, used) == (0, 0)                      # a new plate: stay in the middle

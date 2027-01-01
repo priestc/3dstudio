@@ -82,12 +82,12 @@ def state():
     month = db.row("""select coalesce(sum(u.grams), 0) as g, coalesce(sum(u.grams * s.price / s.full_g), 0) as cost, coalesce(sum(case when s.price is null then u.grams end), 0) as unpriced
                       from usage u left join spools s on s.id = u.spool_id where u.at > ? and u.job_id is not null""", time.time() - 30 * 86400)
     return jsonify(revisions=revs, jobs=jobs, spools=db.spools(), month_g=round(month["g"]), month_cost=month["cost"], month_unpriced=round(month["unpriced"]), printer=printer.status(), unknown=printer.unknown(), presets=slicer.presets(),
-                   projects=db.rows("select * from projects order by name"), home=bool(db.setting("home_key")), home_prices=bool(db.setting("home_prices_key")), home_projects=bool(db.setting("home_projects_key")), settings={"ip": db.setting("ip", ""), "serial": db.setting("serial", ""), "code_set": bool(db.setting("code"))})
+                   projects=db.rows("select * from projects order by name"), home=bool(db.setting("home_key")), home_prices=bool(db.setting("home_prices_key")), home_projects=bool(db.setting("home_projects_key")), settings={"ip": db.setting("ip", ""), "serial": db.setting("serial", ""), "code_set": bool(db.setting("code")), "clones": db.setting("clones", "")})
 
 
 @app.get("/api/items")
 def list_items():
-    return jsonify(items=items.items())
+    return jsonify(items=items.items(), clones=db.setting("clones", ""))
 
 
 @app.post("/api/items/<int:project>/<slug>/done")
@@ -408,6 +408,11 @@ def save_settings():
         raise Problem("Fill in the printer's address and serial number, or press Find")
     if code and not re.fullmatch(r"[A-Za-z0-9]{6,32}", code):
         raise Problem("The access code is the short code on the printer's LAN Only Mode screen")
+    if "clones" in d:                        # where the repos are on the computer that opens the page, for its links to Claude
+        clones = str(d["clones"]).strip()
+        if clones and (not clones.startswith("/") or ".." in clones.split("/")):
+            raise Problem("Give the whole path of the folder with your repos, starting with /")
+        db.set_setting("clones", clones.rstrip("/"))
     for k, v in (("ip", ip), ("serial", serial), *([("code", code)] if code else [])):
         db.set_setting(k, v)
     printer.start()
