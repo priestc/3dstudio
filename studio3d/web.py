@@ -66,6 +66,7 @@ def number(v, what, low=0, high=100000):
 @app.get("/inventory")
 @app.get("/items")
 @app.get("/item/<project>/<slug>")
+@app.get("/project/<project>/<slug>")
 def page(**_):
     """One file with every page in it: it shows the one in the address."""
     r = send_file("static/index.html")
@@ -87,7 +88,7 @@ def state():
 
 @app.get("/api/items")
 def list_items():
-    return jsonify(items=items.items(), clones=db.setting("clones", ""))
+    return jsonify(items=items.items(), projects=items.groups(), clones=db.setting("clones", ""))
 
 
 @app.post("/api/items/<int:project>/<slug>/done")

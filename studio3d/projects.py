@@ -130,6 +130,40 @@ def read_manifest(path, repo):
     return rev, out
 
 
+def read_project(path, repo):
+    """project.toml -> dict: something made of several prints, those that name it as their project."""
+    try:
+        m = tomllib.loads(path.read_text())
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
+        raise ManifestError(f"project.toml: {e}") from None
+    title = str(m.get("title", "")).strip()
+    if not title:
+        raise ManifestError("project.toml needs a title")
+    out = {"slug": path.parent.name, "title": title, "notes": str(m.get("notes", "")).strip()}
+    if m.get("design"):
+        d = (path.parent / str(m["design"])).resolve()
+        if not d.is_relative_to(repo.resolve()) or not d.is_dir():
+            raise ManifestError(f"design: {m['design']} is not a folder in the repo")
+        out["design"] = d.relative_to(repo.resolve()).as_posix()
+    return out
+
+
+def scan_projects(repo):
+    """The projects described in a clone, and the problems found."""
+    found, errors = [], []
+    for path in sorted((repo / FOLDER).glob("*/project.toml")):
+        try:
+            if path.is_symlink() or not path.resolve().is_relative_to(repo.resolve()):
+                raise ManifestError("project.toml is a link out of the repo")
+            p = read_project(path, repo)
+            if p["title"] in [q["title"] for q in found]:
+                raise ManifestError(f"there's already a project called {p['title']}")
+            found.append(p)
+        except ManifestError as e:
+            errors.append(f"{path.parent.name}: {e}")
+    return found, errors
+
+
 def needed(rev):
     """Marks which parts of a revision still need printing: those whose shape hasn't come out of the printer yet."""
     m = json.loads(rev["manifest"])
@@ -143,7 +177,9 @@ def needed(rev):
 
 def scan(project):
     """Look through a clone for prints, and record revisions not seen before. Returns the problems found."""
-    repo, errors = db.REPOS / str(project["id"]), []
+    repo = db.REPOS / str(project["id"])
+    about, errors = scan_projects(repo)
+    db.run("update projects set about=? where id=?", json.dumps(about), project["id"])
     for path in sorted((repo / FOLDER).glob("*/print.toml")):
         slug = path.parent.name
         try:

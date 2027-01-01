@@ -50,6 +50,9 @@ def init():
                 c.execute(f"alter table spools add column {col} real")
         if "spot" not in {r["name"] for r in c.execute("pragma table_info(jobs)")}:       # where on the plate it was: [x0, y0, x1, y1]
             c.execute("alter table jobs add column spot text")
+        if "about" not in {r["name"] for r in c.execute("pragma table_info(projects)")}:      # what its project.toml files say
+            c.execute("alter table projects add column about text")
+            c.execute("update projects set head=null")                                        # read them all again
         # work that a restart cut short
         cut = [r["id"] for r in c.execute("select id from jobs where state='sending'")]
         c.execute("delete from jobs where state='slicing'")

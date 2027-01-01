@@ -92,6 +92,17 @@ A part is always one: how many copies to print is chosen on the page, each time.
 List every part, also the unchanged ones. `since` tells 3D Studio what was printed before it knew the project; after that it goes by the
 shapes themselves. Run `3dstudio check` in the repo before committing.
 
+### Projects made of several prints
+
+Something bigger, such as the recording cart, gets a page of its own with a `project.toml` in a folder in `3d_prints/`. Its sub parts are
+the prints whose `project` is its title. It isn't offered for printing itself.
+
+```toml
+title = "Audio recording cart"
+design = "../../designs/recording_cart"      # optional: the folder with its models
+notes = "What it is, and how far along."
+```
+
 ## Installing on tank2
 
 1. Unpack Bambu Studio's Ubuntu 24.04 AppImage: run it with `--appimage-extract` and move `squashfs-root` to

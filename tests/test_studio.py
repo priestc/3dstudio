@@ -295,6 +295,26 @@ def test_clones(http, monkeypatch):
     assert http.get("/api/state").json["settings"]["clones"] == get() and save(clones="") == 200 and get() == ""
 
 
+def test_projects(http, tmp_path):
+    repo = Repo(tmp_path / "proj")
+    repo.push(1, {"a": (box(20, 20, 5), 1)}, 'project="Cart"')
+    d = repo.path / "3d_prints/cart"
+    d.mkdir()
+    def push(text):
+        (d / "project.toml").write_text(text)
+        repo.git("add", "-A")
+        repo.git("commit", "-qm", "x")
+        http.post("/api/projects/check", json={})
+        return http.get("/api/items").json["projects"], db.row("select error from projects")["error"]
+    http.post("/api/projects", json={"url": f"file://{repo.path}"})
+    found, error = push('title="Cart"\nnotes="n"\ndesign="../../stl"')
+    assert error is None and [(p["project"], p["slug"], p["title"], p["design"]) for p in found] == [("proj", "cart", "Cart", "stl")]
+    assert http.get("/project/proj/cart").status_code == 200 and len(http.get("/api/state").json["revisions"]) == 1       # the project itself isn't offered
+    for text, msg in (('notes="n"', "needs a title"), ('title="Cart"\ndesign="../../.."', "not a folder in the repo"), ("title=", "project.toml")):
+        found, error = push(text)
+        assert found == [] and error.startswith("cart: ") and msg in error
+
+
 def test_spots():
     box, used = [150, 135, 200, 185], []
     assert slicer.choose_spot(box, used) == (0, 0)                      # a new plate: stay in the middle

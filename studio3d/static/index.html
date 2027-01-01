@@ -127,7 +127,7 @@ function card(r){const c=pick(r),m=r.manifest,sp=c.spool??=best(r),pl=plans[r.id
  ${pl.grams>pl.left?`<p class="hot">There isn't enough filament left on that spool.</p>`:''}
  <div class="row" style="margin-top:12px"><label class="row"><input type="checkbox" data-clear ${c.clear?'checked':''}>The bed is empty and clean</label><button class="go" data-do="print" ${c.clear?'':'disabled'}>Print it</button><a class="small" href="/api/jobs/${pl.id}/file">Download for Bambu Studio</a></div></div>`:''}</article>`}
 function drawPics(){document.querySelectorAll('[data-r]').forEach(el=>{const r=S.revisions.find(x=>x.id==el.dataset.r);const col=()=>S.spools.find(s=>s.id==pick(r).spool)?.color??'#c9a27a';el.querySelectorAll('canvas').forEach(cv=>{const sha=r.manifest.parts[cv.dataset.i].sha;picture(cv,sha,col());turn(cv,sha,col)})})}
-const page=()=>document.querySelector(`nav a[href="${location.pathname}"]`)?location.pathname:location.pathname.startsWith('/item/')?'/item':'/'
+const page=()=>document.querySelector(`nav a[href="${location.pathname}"]`)?location.pathname:/^\/(item|project)\//.test(location.pathname)?'/item':'/'
 function show(){document.querySelectorAll('[data-page]').forEach(x=>x.hidden=x.dataset.page!=page());$('#printer').hidden=page()=='/';document.querySelectorAll('nav a').forEach(a=>a.getAttribute('href')==(page()=='/item'?'/items':page())?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'))}
 // the camera: one picture after another, while something prints and this page is being looked at
 const camOn=()=>S?.printer.connected&&['RUNNING','PREPARE','PAUSE','SLICING'].includes(S.printer.state)&&page()=='/'&&!document.hidden
@@ -140,26 +140,38 @@ async function watch(){$('#cam').hidden=!camOn();if(watching||!camOn())return
   catch(e){if(!camOn())break;img.hidden=true;msg.textContent=`No camera picture: ${e.message}`;await new Promise(r=>setTimeout(r,5000))}}
  watching=false;$('#cam').hidden=!camOn();if(camOn())watch()}
 const go=to=>{if(to!=location.pathname)history.pushState(null,'',to);show();watch();loadItems();scrollTo(0,0)}
-document.addEventListener('click',e=>{const a=e.target.closest('a[href^="/"]');if(!a||!(a.pathname.startsWith('/item/')||document.querySelector(`nav a[href="${a.getAttribute('href')}"]`))||e.metaKey||e.ctrlKey||e.shiftKey)return;e.preventDefault();go(a.getAttribute('href'))})
+document.addEventListener('click',e=>{const a=e.target.closest('a[href^="/"]');if(!a||!(/^\/(item|project)\//.test(a.pathname)||document.querySelector(`nav a[href="${a.getAttribute('href')}"]`))||e.metaKey||e.ctrlKey||e.shiftKey)return;e.preventDefault();go(a.getAttribute('href'))})
 addEventListener('popstate',()=>{show();watch();loadItems()});show()
 // ---- items: everything printed, with its revisions and what they cost
-let T=null,clones=''
+let T=null,P=[],clones=''
 const itemUrl=i=>`/item/${encodeURIComponent(i.project)}/${encodeURIComponent(i.slug)}`
 // a new session in Claude Desktop, in the whole repo: the models a print is made from are outside its own folder
-const claudeUrl=i=>`claude://code/new?folder=${encodeURIComponent(`${clones}/${i.project}`)}&q=${encodeURIComponent(`Work on "${i.title}", in 3d_prints/${i.slug}. Its latest revision is ${i.revisions[0].revision}. Pull first, and commit and push what you change.\n\n`)}`
+const claude=(repo,about)=>clones?`<a class="push" href="${esc(`claude://code/new?folder=${encodeURIComponent(`${clones}/${repo}`)}&q=${encodeURIComponent(`${about} Pull first, and commit and push what you change.\n\n`)}`)}">Prompt Claude</a>`:'<button class="push" data-clones>Prompt Claude</button>'
+const projectUrl=p=>`/project/${encodeURIComponent(p.project)}/${encodeURIComponent(p.slug)}`
+const groupLink=name=>{const p=P.find(p=>p.title==name);return p?`<a href="${projectUrl(p)}">${esc(name)}</a>`:esc(name)}
 const revLink=(r,text)=>r?`<a href="${itemUrl(r)}">${text}</a>`:text
 const n=(x,w)=>`${x} ${w}${x==1?'':'s'}`
 const itemTag=i=>(i.done?'<span class="tag go">Done</span>':'')+(i.parts.length>1?`<span class="tag">Set of ${i.parts.length} parts</span>`:'')
 const one=i=>i.final.cost/(i.final.copies||1)
 const made=(i,p)=>i.parts.length>1||p.parts.length>1?p.parts.map(x=>esc(x.name)+(x.copies>1?` &times; ${x.copies}`:'')).join(', '):p.parts[0]?.copies>1?`${p.parts[0].copies} copies`:''
 const gaps=i=>[i.before?`${i.before==1?'Revision 1 was':`Revisions 1 to ${i.before} were`} made before 3D Studio knew this project.`:'',i.revisions.some(r=>r.unknown)?'Some revisions were printed outside 3D Studio.':'',i.unpriced?'Some prints have no grams or no spool price.':''].filter(Boolean)
+const itemCard=i=>`<a class="card row" href="${itemUrl(i)}" style="color:inherit;text-decoration:none"><div><strong>${esc(i.title)}</strong>${itemTag(i)}<div class="soft small">${i.parts.length>1?`${esc(i.parts.join(', '))}<br>`:''}${n(i.revisions.length,'revision')}</div></div><div class="push small" style="text-align:right">${i.test.prints?`${usd(i.test.cost)} in test prints<br>`:''}${i.final.prints?`${usd(one(i))} for the final one`:'no final version yet'}</div></a>`
+function drawProject(){
+ const p=P.find(p=>projectUrl(p)==location.pathname)
+ if(!p)return put('#item','<h2>Not found</h2><p>There is no project with this address. <a href="/items">See all items</a></p>')
+ const l=T.filter(i=>i.group==p.title),prints=l.reduce((a,i)=>a+i.test.prints+i.final.prints,0)
+ put('#item',`<div class="row" style="margin:36px 0 12px"><h2 style="margin:0">${esc(p.title)}<span class="tag">Project</span></h2>${claude(p.project,`Work on the project "${p.title}"${p.design?`, designed in ${p.design}`:''}.${l.length?` Its sub parts: ${l.map(i=>`"${i.title}" in 3d_prints/${i.slug}`).join(', ')}.`:''}`)}</div>
+ <div class="card">${p.notes?`<p style="margin-top:0">${esc(p.notes)}</p>`:''}<p class="soft small" style="margin-bottom:0">${prints?`${usd(l.reduce((a,i)=>a+i.test.cost+i.final.cost,0))} of filament so far, in ${n(prints,'print')}. `:''}${l.some(i=>gaps(i).length)?'Not every print is counted: see its parts. ':''}${p.design?`<a href="${esc(`${p.url}/tree/HEAD/${p.design}`)}" target="_blank" rel="noopener">See the design on GitHub</a>`:''}</p></div>
+ <h2>Sub parts</h2>${l.map(itemCard).join('')||'<p class="soft">None printed yet.</p>'}`)
+}
 function drawItems(){
- if(page()=='/items')put('#items',[...Map.groupBy(T,i=>i.group)].map(([name,l])=>`<h3 style="margin:26px 0 10px">${esc(name)}</h3>${l.map(i=>`<a class="card row" href="${itemUrl(i)}" style="color:inherit;text-decoration:none"><div><strong>${esc(i.title)}</strong>${itemTag(i)}<div class="soft small">${i.parts.length>1?`${esc(i.parts.join(', '))}<br>`:''}${n(i.revisions.length,'revision')}</div></div><div class="push small" style="text-align:right">${i.test.prints?`${usd(i.test.cost)} in test prints<br>`:''}${i.final.prints?`${usd(one(i))} for the final one`:'no final version yet'}</div></a>`).join('')}`).join('')||'<p class="soft">Nothing printed yet.</p>')
+ if(page()=='/items')put('#items',[...Map.groupBy(T,i=>i.group),...P.filter(p=>!T.some(i=>i.group==p.title)).map(p=>[p.title,[]])].map(([name,l])=>`<h3 style="margin:26px 0 10px">${groupLink(name)}</h3>${l.map(itemCard).join('')||'<p class="soft">None of its parts has been printed yet.</p>'}`).join('')||'<p class="soft">Nothing printed yet.</p>')
  if(page()!='/item')return
+ if(location.pathname.startsWith('/project/'))return drawProject()
  const i=T.find(i=>itemUrl(i)==location.pathname)
  if(!i)return put('#item','<h2>Not found</h2><p>No item with this address has been printed. <a href="/items">See all items</a></p>')
  const g0=gaps(i)
- if(put('#item',`<div class="row" style="margin:36px 0 12px"><h2 style="margin:0">${esc(i.title)}${itemTag(i)}</h2><span class="soft small">${esc(i.group)}</span>${clones?`<a class="push" href="${esc(claudeUrl(i))}">Prompt Claude</a>`:'<button class="push" data-clones>Prompt Claude</button>'}<button data-done="${i.done?0:1}">${i.done?'Open it again':'Mark as done'}</button></div>
+ if(put('#item',`<div class="row" style="margin:36px 0 12px"><h2 style="margin:0">${esc(i.title)}${itemTag(i)}</h2><span class="soft small">${P.some(p=>p.title==i.group)?'Part of ':''}${groupLink(i.group)}</span>${claude(i.project,`Work on "${i.title}", in 3d_prints/${i.slug}. Its latest revision is ${i.revisions[0].revision}.`)}<button data-done="${i.done?0:1}">${i.done?'Open it again':'Mark as done'}</button></div>
  <div class="card"><div class="sums"><div><strong>${!i.test.prints&&g0.length?'?':usd(i.test.cost)}</strong>in test prints<div class="soft small">${!i.test.prints&&g0.length?'not known':`${n(i.test.prints,'print')}, ${g(i.test.grams)}`}</div></div><div><strong>${i.final.prints?usd(one(i)):'&ndash;'}</strong>${i.final.prints?`for the final version, revision ${i.product}`:'no final version printed yet'}${i.final.prints?`<div class="soft small">${g(i.final.grams/(i.final.copies||1))}${i.final.copies>1?` each. ${i.final.copies} made, ${usd(i.final.cost)}`:''}</div>`:''}</div><div><strong>${!i.test.prints&&!i.final.prints?'?':usd(i.test.cost+i.final.cost)}</strong>spent in total<div class="soft small">filament only</div></div></div>
  ${g0.length?`<p class="soft small">Not everything is counted here. ${esc(g0.join(' '))}</p>`:''}</div>
  <h2>Revisions</h2>${i.revisions.map(r=>`<article class="card"><div class="row"><h3>Revision ${r.revision}<span class="tag ${r.product?'go':''}">${r.product?'Final':r.kind=='final'?'Meant as final':'Test'}</span></h3><span class="soft small push">${{new:'ready to print',printing:'printing now',skipped:'skipped',replaced:'never printed, replaced by a newer one',printed:'printed'}[r.state]??esc(r.state)}</span></div>
@@ -167,7 +179,7 @@ function drawItems(){
  ${r.prints.length?`<div class="scroll"><table><tr><th>Print<th>Filament<th class="n">Used<th class="n">Cost</tr>${r.prints.map(p=>`<tr><td>${{finished:'Finished',failed:'Failed',printing:`Printing, ${p.progress}%`,sending:'Sending to the printer'}[p.state]}${p.ended?`, ${when(p.ended)}`:''}${made(i,p)?`<br><span class="soft small">${made(i,p)}</span>`:''}${p.message?`<br><span class="small ${p.state=='failed'?'hot':'soft'}">${esc(p.message)}</span>`:''}<td>${p.spool?`<span class="dot" style="background:${esc(p.color)}"></span>${esc(p.spool)}`:'<span class="soft">not set</span>'}<td class="n">${p.ended?g(p.used_g):`${g(p.est_g)} planned`}<td class="n">${usd(p.cost)||'?'}</tr>`).join('')}</table></div>`:r.unknown?'<p class="soft">Printed outside 3D Studio, so its cost isn\'t known.</p>':''}</article>`).join('')}`))
   document.querySelectorAll('#item canvas').forEach(cv=>{picture(cv,cv.dataset.sha,cv.dataset.color);turn(cv,cv.dataset.sha,()=>cv.dataset.color)})
 }
-async function loadItems(){if(!['/items','/item'].includes(page()))return;try{({items:T,clones}=await api('GET','/api/items'));$('#itemserr').textContent='';drawItems()}catch(e){if(page()=='/items')$('#itemserr').textContent=e.message;else{put('#item',`<p class="hot">${esc(e.message)}</p>`)}}}
+async function loadItems(){if(!['/items','/item'].includes(page()))return;try{({items:T,projects:P,clones}=await api('GET','/api/items'));$('#itemserr').textContent='';drawItems()}catch(e){if(page()=='/items')$('#itemserr').textContent=e.message;else{put('#item',`<p class="hot">${esc(e.message)}</p>`)}}}
 $('#item').onclick=e=>{if(e.target.closest('[data-clones]')){$('#settings').click();return say('First fill in where your repos are on this computer, at the bottom of Settings')}const b=e.target.closest('[data-done]');if(!b)return;const i=T.find(i=>itemUrl(i)==location.pathname);act(b,async()=>{await api('POST',`/api/items/${i.project_id}/${encodeURIComponent(i.slug)}/done`,{done:b.dataset.done=='1'});await loadItems()})}
 let last={}
 const put=(id,h)=>{if(last[id]===h)return false;last[id]=h;$(id).innerHTML=h;return true}

@@ -1,0 +1,6 @@
+# A project in 3D Studio (http://3dstudio.lan): it has its own page. Its sub parts are the prints with this title as their `project`.
+title = "Audio recording cart"
+design = "../../designs/recording_cart"
+notes = """
+A rolling cart for the laptop, the Scarlett 4i4 and the speakers, printed in PETG without screws or glue. Designed, not printed yet: \
+the USB slides are being tested first."""

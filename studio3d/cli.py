@@ -44,4 +44,10 @@ def check(repo):
             except projects.ManifestError as e:
                 bad = 1
                 print(f"FAIL  {f.parent.name}: {e}")
+    about, errors = projects.scan_projects(repo)
+    for a in about:
+        print(f"ok    {a['slug']}: project {a['title']}")
+    for e in errors:
+        bad = 1
+        print(f"FAIL  {e}")
     return bad

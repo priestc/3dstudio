@@ -49,6 +49,11 @@ def items():
     return sorted((i for i in out.values() if any(r["prints"] or r["state"] == "printed" for r in i["revisions"])), key=lambda i: -i["last"])
 
 
+def groups():
+    """The projects that have a page of their own. Their sub parts are the items whose group is their title."""
+    return [{"project": p["name"], "url": p["url"].removesuffix(".git"), **a} for p in db.rows("select * from projects order by name") for a in json.loads(p["about"] or "[]")]
+
+
 def mark(project_id, slug, is_done):
     """Say that an item needs no more revisions, or that it does after all."""
     db.run("delete from done where project_id=? and slug=?", project_id, slug)
