@@ -1,5 +1,6 @@
 # Picked up by 3D Studio (http://3dstudio.lan). Raise `revision` for each new print.
 title = "Outdoor sensor holder"
+project = "smart-home"
 kind = "final"
 revision = 3
 material = "PETG"

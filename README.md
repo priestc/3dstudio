@@ -46,6 +46,15 @@ curl http://3dstudio.lan/api/inventory
 `counted` is false while the count, or part of it, is only worked out from receipts. `photo` can be null. Objects that have run out or are left out aren't
 listed. If the list can't be read, the answer has an error status and `{"error": "why"}`.
 
+## My prints
+
+My own prints are in this repo, which is installed on the page like any other project:
+
+- `3d_prints/`: what is offered for printing, a folder per print. `project` in its `print.toml` says what it belongs to, such as smart-home.
+- `designs/`: the models they come from, with their sources and READMEs. Those without a folder in `3d_prints/` aren't offered.
+  - `phone_mount/`, `recording_cart/`, `streamdeck_mount/`: from takeloom. MIT, see `designs/LICENSE`.
+  - `relay-enclosure/`, `softener-cap/`: from smart-home.
+
 ## Adding prints to a project
 
 Put a folder per print in `3d_prints/`, each with a `print.toml`. The STL files can be anywhere in the repo.

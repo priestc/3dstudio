@@ -17,30 +17,30 @@ brim = 4
 
 [[parts]]
 name = "Cradle, fit D"
-file = "../../recording_cart/printed/stl/usb_test_cradle_d.stl"
+file = "../../designs/recording_cart/printed/stl/usb_test_cradle_d.stl"
 since = 8
 
 [[parts]]
 name = "Cradle, fit E"
-file = "../../recording_cart/printed/stl/usb_test_cradle_e.stl"
+file = "../../designs/recording_cart/printed/stl/usb_test_cradle_e.stl"
 since = 8
 
 [[parts]]
 name = "Cradle, fit F"
-file = "../../recording_cart/printed/stl/usb_test_cradle_f.stl"
+file = "../../designs/recording_cart/printed/stl/usb_test_cradle_f.stl"
 since = 8
 
 [[parts]]
 name = "Cradle, fit G"
-file = "../../recording_cart/printed/stl/usb_test_cradle_g.stl"
+file = "../../designs/recording_cart/printed/stl/usb_test_cradle_g.stl"
 since = 8
 
 [[parts]]
 name = "Test table"
-file = "../../recording_cart/printed/stl/usb_test_table.stl"
+file = "../../designs/recording_cart/printed/stl/usb_test_table.stl"
 since = 8
 
 [[parts]]
 name = "Lid"
-file = "../../recording_cart/printed/stl/usb_lid.stl"
+file = "../../designs/recording_cart/printed/stl/usb_lid.stl"
 since = 7

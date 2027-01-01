@@ -1,6 +1,6 @@
 # Takeloom Phone Mount
 
-The official phone holder for [Takeloom Camera](../docs/takeloom-camera.md). Takeloom assumes every phone recording a session is held in one of these.
+The official phone holder for [Takeloom Camera](https://github.com/priestc/takeloom/blob/main/docs/takeloom-camera.md). Takeloom assumes every phone recording a session is held in one of these.
 
 A 3D-printable wall mount that holds a phone in landscape for filming. It sticks to the wall with Command strips — no screws in the wall.
 

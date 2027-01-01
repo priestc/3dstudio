@@ -9,3 +9,4 @@ See `README.md` for what it does and the `3d_prints/*/print.toml` format.
 - A print is only ever started by the user pressing Print on the page. Don't start one from code or a shell.
 - `printer.py` follows the community's description of Bambu's protocol. Developer Mode is needed: without it the printer ignores commands.
 - Never swallow errors: whatever goes wrong with a project, a slice or a print is shown on the page.
+- All 3D prints belong in this repo, also those for other projects (takeloom, smart-home): models in `designs/`, prints to offer in `3d_prints/`, with `project` set to what they're for. Pushing a raised `revision` offers it on the page.

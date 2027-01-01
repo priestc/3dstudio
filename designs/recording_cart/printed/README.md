@@ -73,7 +73,7 @@ Each rear USB-C port has a cradle that slides in a track in the tabletop, flush 
 - **Grip.** The hub's plug was snug in a test print. The charger's moved back and forth, because only its soft boot stopped it. Ribs on its metal body alone (tests A to C, of which B was best) didn't fix that, as metal can't give. Now the press fit is on the boot: the opening at the back is narrower than the boot by 0.3, 0.6 or 0.9 mm each side (`USB_GRIPS` d, e, f), and steps in right behind the metal body, which gives a push something solid to act on. D to F keep B's ribs; g is e without them. `USB_GRIP` sets the one for the cart (e for now).
 - **Cable routes.** Nothing shows on the tabletop. Each cable runs through a tunnel inside it, from the back of the cradle's pocket down to an opening in the underside. The tunnel is one smooth bend: its floor is a 23 mm radius that starts level with the track, its corners are rounded and both openings flare, so nothing catches. A whole plug can be threaded through: with the cradle out, push the plug up from below and out through the pocket. Behind a pushed-in cradle, 11 mm of cable shows in the pocket.
 - **One lid fits both.** Print two of `usb_lid`, with 0.2 mm layers: its thickness and the slots are whole layers, and one layer more was loose in the first test print.
-- **Test prints.** The current one is in [`3d_prints/usb-cradle-test`](../../3d_prints/usb-cradle-test/print.toml), where 3D Studio (`3dstudio.lan`) picks it up.
+- **Test prints.** The current one is in [`3d_prints/usb-cradle-test`](../../../3d_prints/usb-cradle-test/print.toml), where 3D Studio (`3dstudio.lan`) picks it up.
 - **Lining up.** If a plug is slightly off, set its `PLUG_TUNE` (toward the back, up) and reprint only that cradle, about 40 min.
 - **Try it gently first.** Watch the plug meet the port before pushing. Forcing a misaligned plug can damage it.
 - Test prints showed that both cables go through the tunnel and that the hub's plug is held snugly. This cradle, with the plug loaded from below, the finger hole over it and the charger's grip, is untested. A USB-C plug takes [5 to 20 N to push in and 8 to 20 N to pull out](https://mouser.com/pdfdocs/MolexUSBType-C.pdf).
@@ -201,7 +201,7 @@ The walls absorb a different caster height, so the top stays at 700 mm. With cas
 
 ```bash
 pip install manifold3d trimesh numpy matplotlib pyrender
-cd recording_cart/printed/src
+cd designs/recording_cart/printed/src
 python3 printed_cart.py     # STLs
 python3 check_cart.py       # overlaps, bed fit, pockets, pegs
 python3 render_printed.py   # images and images/cart.glb

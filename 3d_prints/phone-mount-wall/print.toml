@@ -1,6 +1,7 @@
 # Picked up by 3D Studio (http://3dstudio.lan). Raise `revision` for every new print, and set `since` on the parts that
 # changed in it: only those are offered for printing.
 title = "Phone mount, wall"
+project = "takeloom"
 kind = "final"
 revision = 1
 material = "PETG"
@@ -14,12 +15,12 @@ brim = 5
 
 [[parts]]
 name = "Wall plate"
-file = "../../phone_mount/v1/stl/wall_plate_no_pocket.stl"
+file = "../../designs/phone_mount/v1/stl/wall_plate_no_pocket.stl"
 since = 1
 
 [[parts]]
 name = "Arm"
-file = "../../phone_mount/v1/stl/arm_captive.stl"
+file = "../../designs/phone_mount/v1/stl/arm_captive.stl"
 pauses = [
   { at = 7.2, note = "Drop an M5 nut flat into the round end of the arm" },
   { at = 25.2, note = "Drop an M5 nut on edge into the slot in the arm's upright plate, corner down" },
@@ -28,5 +29,5 @@ since = 1
 
 [[parts]]
 name = "Cradle"
-file = "../../phone_mount/v1/stl/cradle_right_no_pocket.stl"
+file = "../../designs/phone_mount/v1/stl/cradle_right_no_pocket.stl"
 since = 1
