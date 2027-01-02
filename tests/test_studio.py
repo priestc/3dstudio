@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import re
@@ -519,6 +520,22 @@ def test_inventory_added_by_hand(http, monkeypatch):
     assert look()[0][2:] == (130, True, "M3: 25")
     http.put("/api/inventory/1000001", json={"count": 3, "hidden": True})
     assert len(look()) == 2 and http.put("/api/inventory/1000009", json={"count": 1}).status_code == 400
+
+
+def test_inventory_photos(http, monkeypatch):
+    buy = [{"date": "2026-01-02", "quantity": 1}]
+    monkeypatch.setattr(purchases, "call", lambda *a, **k: {"products": [{"id": 7, "name": "Washers", "photo": "/p/7", "purchases": buy}]})
+    i = http.post("/api/inventory", json={"name": "Nuts", "count": 1}).json["id"]
+    photos = lambda: {p["id"]: p["photo"] for p in http.get("/api/inventory").json["objects"]}
+    assert photos() == {i: None, 7: "http://smart-home.lan/p/7"} and http.get(f"/api/inventory/{i}/photo").status_code == 404
+    jpeg = b"\xff\xd8\xff" + b"x" * 50
+    send = lambda n, data: http.put(f"/api/inventory/{n}/photo", json={"photo": data}).status_code
+    for n in (i, 7):
+        assert send(n, base64.b64encode(jpeg).decode()) == 200
+        assert photos()[n].startswith(f"http://localhost/api/inventory/{n}/photo?v=") and http.get(photos()[n]).data == jpeg
+    for bad in ("", "not base64!", base64.b64encode(b"<svg>").decode(), base64.b64encode(jpeg + b"x" * 700_000).decode(), None):
+        assert send(i, bad) == 400
+    assert send(99, base64.b64encode(jpeg).decode()) == 400 and http.get(photos()[i]).data == jpeg
 
 
 def test_each_access_has_its_own_key(http, monkeypatch):

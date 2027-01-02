@@ -37,6 +37,7 @@ Things that can go into a print, such as magnets, inserts, nuts and circuit boar
 Under Inventory, "Get my products from smart-home" asks for access, with a key of its own. Counts start as what the receipts say was
 bought; press an object to correct its count, note its size, or leave it out of the list. Later purchases are added to your count.
 Things that aren't in smart-home are added with "Add something"; their ids start at 1000000 and `last_bought` is null.
+Press an object to give it a photo of your own, which is kept with the data on tank2 and shown instead of smart-home's.
 
 Any app or script on the home network can read the list:
 

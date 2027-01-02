@@ -1,4 +1,5 @@
 """The web page and its JSON API."""
+import base64
 import json
 import logging
 import re
@@ -387,7 +388,34 @@ def add_inventory():
     name = str(d.get("name") or "").strip()[:200]
     if not name:
         raise Problem("Give it a name")
-    inventory.add(name, int(number(d.get("count"), "How many you have", 0, 1000000)), str(d.get("note") or "").strip()[:500], int(d.get("counted") is not False))
+    i = inventory.add(name, int(number(d.get("count"), "How many you have", 0, 1000000)), str(d.get("note") or "").strip()[:500], int(d.get("counted") is not False))
+    return jsonify(id=i)
+
+
+@app.get("/api/inventory/<int:i>/photo")
+def inventory_photo(i):
+    f = inventory.photo(i)
+    if not f.exists():
+        abort(404)
+    return send_file(f, mimetype="image/jpeg", max_age=31536000)
+
+
+@app.put("/api/inventory/<int:i>/photo")
+def set_inventory_photo(i):
+    """A JPEG as base64. The page makes it small first, which also drops where it was taken."""
+    if not any(p["id"] == i for p in inventory.everything()):
+        raise Problem("That product is no longer in the inventory")
+    try:
+        data = base64.b64decode(str(request.json.get("photo") or ""), validate=True)
+    except ValueError:
+        raise Problem("The photo didn't arrive in one piece") from None
+    if not data.startswith(b"\xff\xd8\xff") or len(data) > 700_000:
+        raise Problem("The photo must be a JPEG of at most 700 KB")
+    f = inventory.photo(i)
+    f.parent.mkdir(exist_ok=True)
+    tmp = f.with_suffix(".tmp")
+    tmp.write_bytes(data)
+    tmp.replace(f)
     return jsonify(ok=True)
 
 

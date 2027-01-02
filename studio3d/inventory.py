@@ -1,6 +1,8 @@
 """Things I own that can go into a 3D print: the products in smart-home's Projects zone, and what I added by hand, with how many are left."""
 import re
 
+from flask import request
+
 from . import db, purchases
 
 _PIECES = re.compile(r"(\d[\d,]*)\s*-?\s*(?:pcs|pieces|pack|pk|count|ct|pairs?|sets?)\b|\b(?:pack|set|box) of (\d+)", re.I)
@@ -28,7 +30,12 @@ def own():
 
 
 def add(name, count, note, counted):
-    db.run("insert into objects(id, name, count, counted, note, hidden) select coalesce(max(id) + 1, ?), ?, ?, ?, ?, 0 from objects", OWN, name, count, counted, note)
+    return db.run("insert into objects(id, name, count, counted, note, hidden) select coalesce(max(id) + 1, ?), ?, ?, ?, ?, 0 from objects", OWN, name, count, counted, note)
+
+
+def photo(i):
+    """Where my own picture of a product is kept. It goes before smart-home's."""
+    return db.HOME / "photos" / f"{int(i)}.jpg"
 
 
 def everything():
@@ -40,6 +47,10 @@ def everything():
         out.append({"id": p["id"], "name": p["name"], "count": max(0, s["count"] + n - s["bought"]) if s else n, "counted": bool(s) and s["bought"] == n,
                     "note": s["note"] if s else "", "hidden": bool(s and s["hidden"]), "bought": n, "last_bought": max(b["date"] for b in p["purchases"]),
                     "photo": purchases.base() + p["photo"] if p["photo"] else None})
+    for p in out:
+        f = photo(p["id"])
+        if f.exists():                       # the whole address, as other apps read it too
+            p["photo"] = f"{request.url_root}api/inventory/{p['id']}/photo?v={f.stat().st_mtime_ns}"
     return out
 
 
