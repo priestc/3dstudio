@@ -381,14 +381,33 @@ def list_all_inventory():
     return jsonify(objects=inventory.everything())
 
 
+@app.post("/api/inventory")
+def add_inventory():
+    d = request.json
+    name = str(d.get("name") or "").strip()[:200]
+    if not name:
+        raise Problem("Give it a name")
+    inventory.add(name, int(number(d.get("count"), "How many you have", 0, 1000000)), str(d.get("note") or "").strip()[:500], int(d.get("counted") is not False))
+    return jsonify(ok=True)
+
+
 @app.put("/api/inventory/<int:i>")
 def edit_inventory(i):
     p = next((p for p in inventory.everything() if p["id"] == i), None)
     if not p:
         raise Problem("That product is no longer in smart-home's Projects zone")
-    count = int(number(request.json.get("count"), "How many you have", 0, 1000000))
-    db.run("insert or replace into stock(product_id, count, bought, note, hidden) values(?,?,?,?,?)",
-           i, count, p["bought"], str(request.json.get("note") or "").strip()[:500], int(request.json.get("hidden") is True))
+    note, hidden = str(request.json.get("note") or "").strip()[:500], int(request.json.get("hidden") is True)
+    if "count" not in request.json:          # not counted: only what's known about it changes
+        if i >= inventory.OWN:
+            db.run("update objects set note=?, hidden=? where id=?", note, hidden, i)
+        else:
+            db.run("insert into stock values(?,0,0,?,?) on conflict(product_id) do update set note=excluded.note, hidden=excluded.hidden", i, note, hidden)
+        return jsonify(ok=True)
+    count = int(number(request.json["count"], "How many you have", 0, 1000000))
+    if i >= inventory.OWN:
+        db.run("update objects set count=?, counted=1, note=?, hidden=? where id=?", count, note, hidden, i)
+    else:
+        db.run("insert or replace into stock(product_id, count, bought, note, hidden) values(?,?,?,?,?)", i, count, p["bought"], note, hidden)
     return jsonify(ok=True)
 
 

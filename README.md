@@ -36,6 +36,7 @@ and each print then shows the cost of its filament, before printing and after. P
 Things that can go into a print, such as magnets, inserts, nuts and circuit boards: every product in smart-home's **Projects** zone except filament.
 Under Inventory, "Get my products from smart-home" asks for access, with a key of its own. Counts start as what the receipts say was
 bought; press an object to correct its count, note its size, or leave it out of the list. Later purchases are added to your count.
+Things that aren't in smart-home are added with "Add something"; their ids start at 1000000 and `last_bought` is null.
 
 Any app or script on the home network can read the list:
 
@@ -45,7 +46,7 @@ curl http://3dstudio.lan/api/inventory
               "note": "5 mm across, 2 mm thick", "last_bought": "2026-04-27", "photo": "http://smart-home.lan/api/products/647/photo"}]}
 ```
 
-`counted` is false while the count, or part of it, is only worked out from receipts. `photo` can be null. Objects that have run out or are left out aren't
+`counted` is false while the count, or part of it, is only worked out from receipts or a label. `photo` can be null. Objects that have run out or are left out aren't
 listed. If the list can't be read, the answer has an error status and `{"error": "why"}`.
 
 ## My prints

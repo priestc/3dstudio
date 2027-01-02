@@ -11,9 +11,10 @@ bore = 37;           // inside of the clamp, outside of every ring
 width = 16;          // along the bar
 wall = 5;
 gap = 2;             // between the halves before tightening; this is how far the rings can be squeezed
-ear = 5.5;           // thickness of each ear: an M5 x 20 bolt with two washers and a lock nut fits
-bolt_x = 28;
-bolt_d = 5.5;
+ear = 6;             // thickness of each ear: an M6 x 25 flange bolt with two washers and a flange nut fits
+bolt_x = 30;         // the bolt's 14 mm flange clears the round part
+bolt_d = 6.5;
+ear_x = bolt_x + 7.5;
 ridge = 1;           // 45 degree ridge around the ring that keeps it from sliding out
 slit = 1.5;          // the ring opens here to go over the bar
 
@@ -23,7 +24,7 @@ module groove(r, h) // a 45 degree V ridge of height h on radius r, halfway up
 module half() difference() {
   union() {
     cylinder(h=width, d=bore + 2*wall);
-    for (s=[-1,1]) translate([s*(bolt_x+6)/2 - (bolt_x+6)/2, 0, 0]) cube([bolt_x+6, gap/2+ear, width]);
+    for (s=[-1,1]) translate([s*(ear_x)/2 - (ear_x)/2, 0, 0]) cube([ear_x, gap/2+ear, width]);
   }
   translate([0,0,-1]) cylinder(h=width+2, d=bore);
   groove(bore/2 - 0.01, ridge + 0.2);

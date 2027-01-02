@@ -471,6 +471,24 @@ def test_inventory(http, monkeypatch):
     assert http.put("/api/inventory/9", json={"count": 1}).status_code == 400 and http.put("/api/inventory/7", json={"count": -1}).status_code == 400
 
 
+def test_inventory_added_by_hand(http, monkeypatch):
+    buy = [{"date": "2026-01-02", "quantity": 1}]
+    monkeypatch.setattr(purchases, "call", lambda *a, **k: {"products": [{"id": 7, "name": "Washers, 900 pcs", "photo": None, "purchases": buy}]})
+    look = lambda: [(p["id"], p["name"], p["count"], p["counted"], p["note"]) for p in http.get("/api/inventory").json["objects"]]
+    assert http.post("/api/inventory", json={"name": " Nuts ", "count": 140, "note": "M3: 35", "counted": False}).status_code == 200
+    assert http.post("/api/inventory", json={"name": "Springs", "count": 3}).status_code == 200
+    assert http.post("/api/inventory", json={"name": " ", "count": 3}).status_code == http.post("/api/inventory", json={"name": "x"}).status_code == 400
+    washers = (7, "Washers, 900 pcs", 900, False, "")
+    assert look() == [(1000000, "Nuts", 140, False, "M3: 35"), (1000001, "Springs", 3, True, ""), washers]
+    for i in (7, 1000000):                       # a note alone doesn't make it counted
+        assert http.put(f"/api/inventory/{i}", json={"note": "sizes"}).status_code == 200
+    assert look()[0][2:] == (140, False, "sizes") and look()[2][2:] == (900, False, "sizes")
+    assert http.put("/api/inventory/1000000", json={"count": 130, "note": "M3: 25"}).status_code == 200
+    assert look()[0][2:] == (130, True, "M3: 25")
+    http.put("/api/inventory/1000001", json={"count": 3, "hidden": True})
+    assert len(look()) == 2 and http.put("/api/inventory/1000009", json={"count": 1}).status_code == 400
+
+
 def test_each_access_has_its_own_key(http, monkeypatch):
     monkeypatch.setattr(purchases, "call", lambda *a, **k: {"key": "p"})
     db.set_setting("home_key", "f")

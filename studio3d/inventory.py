@@ -1,4 +1,4 @@
-"""Things I own that can go into a 3D print: the products in smart-home's Projects zone, with how many are left."""
+"""Things I own that can go into a 3D print: the products in smart-home's Projects zone, and what I added by hand, with how many are left."""
 import re
 
 from . import db, purchases
@@ -18,10 +18,23 @@ def total(name, bought):
     return sum(p["quantity"] if p["quantity"] == pack else p["quantity"] * pack for p in bought)
 
 
+OWN = 1_000_000             # ids from here up are things added by hand, far above smart-home's product ids
+
+
+def own():
+    """What was added by hand, as it has no purchase in smart-home."""
+    return [{**r, "counted": bool(r["counted"]), "hidden": bool(r["hidden"]), "bought": 0, "last_bought": None, "photo": None}
+            for r in db.rows("select * from objects order by name")]
+
+
+def add(name, count, note, counted):
+    db.run("insert into objects(id, name, count, counted, note, hidden) select coalesce(max(id) + 1, ?), ?, ?, ?, ?, 0 from objects", OWN, name, count, counted, note)
+
+
 def everything():
-    """Every product in the zone. `counted` is false while the count is only worked out from the purchases since I last counted."""
+    """What I added, then every product in the zone. `counted` is false while the count is only worked out from the purchases since I last counted."""
     stock = {r["product_id"]: r for r in db.rows("select * from stock")}
-    out = []
+    out = own()
     for p in purchases.call("/api/apps/projects", scope="projects")["products"]:
         s, n = stock.get(p["id"]), total(p["name"], p["purchases"])
         out.append({"id": p["id"], "name": p["name"], "count": max(0, s["count"] + n - s["bought"]) if s else n, "counted": bool(s) and s["bought"] == n,
