@@ -1,12 +1,12 @@
-# Picked up by 3D Studio (http://3dstudio.lan). Raise `revision` for every new print, and set `since` on the parts that
+# Picked up by 3D Studio (http://3dstudio.lan). Raise `revision` once this one has been printed, and set `since` on the parts that
 # changed in it: only those are offered for printing.
 title = "Bike clamp test"
 project = "custom_ebike"
 kind = "test"
-revision = 3
+revision = 1
 material = "PETG"
 notes = """
-The stem is oval, so it now has a clamp of its own; the handlebar's is unchanged. Print two halves of each. The rings are a separate print, in TPU. \
+A round clamp for the handlebar and an oval one for the stem. Print two halves of each. The rings are a separate print, in TPU. \
 Each clamp needs two M6 x 25 flange bolts, four M6 washers and two M6 flange nuts."""
 
 [settings]
@@ -18,9 +18,9 @@ brim = 4
 [[parts]]
 name = "Handlebar clamp half"
 file = "../../designs/bike_phone_mount/stl/clamp_test_half_bar.stl"
-since = 2
+since = 1
 
 [[parts]]
 name = "Stem clamp half"
 file = "../../designs/bike_phone_mount/stl/clamp_test_half_stem.stl"
-since = 3
+since = 1
