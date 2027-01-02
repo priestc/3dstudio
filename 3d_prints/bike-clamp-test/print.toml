@@ -1,0 +1,20 @@
+# Picked up by 3D Studio (http://3dstudio.lan). Raise `revision` for every new print, and set `since` on the parts that
+# changed in it: only those are offered for printing.
+title = "Bike clamp test"
+project = "custom_ebike"
+kind = "test"
+revision = 1
+material = "PETG"
+notes = """
+Print two halves for one clamp. The rings are a separate print, in TPU. Needs two M5 x 20 bolts, four washers and two lock nuts."""
+
+[settings]
+walls = 4
+infill = 30
+infill_pattern = "gyroid"
+brim = 4
+
+[[parts]]
+name = "Clamp half"
+file = "../../designs/bike_phone_mount/stl/clamp_test_half.stl"
+since = 1

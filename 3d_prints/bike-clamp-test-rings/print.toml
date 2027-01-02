@@ -1,0 +1,22 @@
+# Picked up by 3D Studio (http://3dstudio.lan). Raise `revision` for every new print, and set `since` on the parts that
+# changed in it: only those are offered for printing.
+title = "Bike clamp test, rings"
+project = "custom_ebike"
+kind = "test"
+revision = 1
+material = "TPU"
+notes = """
+The soft rings for the bike clamp test, one for the handlebar (32 mm) and one for the stem (33 mm). Open a ring at its slit to slip it on."""
+
+[settings]
+walls = 4
+
+[[parts]]
+name = "Handlebar ring, 32 mm"
+file = "../../designs/bike_phone_mount/stl/clamp_test_ring_bar.stl"
+since = 1
+
+[[parts]]
+name = "Stem ring, 33 mm"
+file = "../../designs/bike_phone_mount/stl/clamp_test_ring_stem.stl"
+since = 1
