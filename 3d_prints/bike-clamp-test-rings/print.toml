@@ -3,10 +3,10 @@
 title = "Bike clamp test, rings"
 project = "custom_ebike"
 kind = "test"
-revision = 1
+revision = 2
 material = "TPU"
 notes = """
-The soft rings for the bike clamp test, one for the handlebar (32 mm) and one for the stem (33 mm). Open a ring at its slit to slip it on."""
+The soft rings for the bike clamp test, one for the handlebar (32 mm) and an oval one for the stem (33 x 37 mm). Open a ring at its slit to slip it on."""
 
 [settings]
 walls = 4
@@ -17,6 +17,6 @@ file = "../../designs/bike_phone_mount/stl/clamp_test_ring_bar.stl"
 since = 1
 
 [[parts]]
-name = "Stem ring, 33 mm"
+name = "Stem ring, 33 x 37 mm"
 file = "../../designs/bike_phone_mount/stl/clamp_test_ring_stem.stl"
-since = 1
+since = 2

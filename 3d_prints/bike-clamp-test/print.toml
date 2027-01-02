@@ -3,10 +3,11 @@
 title = "Bike clamp test"
 project = "custom_ebike"
 kind = "test"
-revision = 2
+revision = 3
 material = "PETG"
 notes = """
-Print two halves for one clamp. The rings are a separate print, in TPU. Now for the M6 bolts you have: two M6 x 25 flange bolts, four M6 washers and two M6 flange nuts."""
+The stem is oval, so it now has a clamp of its own; the handlebar's is unchanged. Print two halves of each. The rings are a separate print, in TPU. \
+Each clamp needs two M6 x 25 flange bolts, four M6 washers and two M6 flange nuts."""
 
 [settings]
 walls = 4
@@ -15,6 +16,11 @@ infill_pattern = "gyroid"
 brim = 4
 
 [[parts]]
-name = "Clamp half"
-file = "../../designs/bike_phone_mount/stl/clamp_test_half.stl"
+name = "Handlebar clamp half"
+file = "../../designs/bike_phone_mount/stl/clamp_test_half_bar.stl"
 since = 2
+
+[[parts]]
+name = "Stem clamp half"
+file = "../../designs/bike_phone_mount/stl/clamp_test_half_stem.stl"
+since = 3
