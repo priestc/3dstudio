@@ -190,7 +190,19 @@ def scan(project):
             errors.append(f"{slug}: {e}")
             continue
         text = json.dumps(m)
-        old = db.row("select * from revisions where project_id=? and slug=? order by revision desc limit 1", project["id"], slug)
+        latest = "select * from revisions where project_id=? and slug=? order by revision desc limit 1"
+        old = db.row(latest, project["id"], slug)
+        if old and rev < old["revision"] and not db.row("""select 1 from jobs j join revisions r on r.id = j.revision_id
+                                                           where r.project_id=? and r.slug=? and r.revision>? and j.state!='sliced'""", project["id"], slug, rev):
+            # numbers that were never sent to the printer can be used again; a plan nobody printed goes with them
+            for j in db.rows("select j.id from jobs j join revisions r on r.id = j.revision_id where r.project_id=? and r.slug=? and r.revision>=? and j.state='sliced'",
+                             project["id"], slug, rev):
+                (db.JOBS / f"{j['id']}.gcode.3mf").unlink(missing_ok=True)
+                db.run("delete from jobs where id=?", j["id"])
+            db.run("delete from revisions where project_id=? and slug=? and revision>=? and id not in (select revision_id from jobs where revision_id is not null)",
+                   project["id"], slug, rev)
+            db.run("update revisions set state='new' where project_id=? and slug=? and revision=? and state='replaced'", project["id"], slug, rev)
+            old = db.row(latest, project["id"], slug)
         if old is None or rev > old["revision"]:
             db.run("update revisions set state='replaced' where project_id=? and slug=? and state='new'", project["id"], slug)
             db.run("insert into revisions(project_id, slug, revision, manifest, commit_id, found) values(?,?,?,?,?,?)", project["id"], slug, rev, text, project["head"], time.time())
@@ -200,7 +212,7 @@ def scan(project):
             else:                                # notes, settings or pauses: also for when it's offered again
                 db.run("update revisions set manifest=?, commit_id=? where id=?", text, project["head"], old["id"])
         elif rev < old["revision"]:
-            errors.append(f"{slug}: revision went back from {old['revision']} to {rev}")
+            errors.append(f"{slug}: revision went back from {old['revision']} to {rev}, but a later one than {rev} was already sent to the printer")
     return errors
 
 

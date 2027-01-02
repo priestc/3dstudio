@@ -65,7 +65,7 @@ Put a folder per print in `3d_prints/`, each with a `print.toml`. The STL files 
 ```toml
 title = "USB cradle test"    # the part, or the set when there are several parts
 project = "Audio recording cart"      # optional: what it belongs to. Otherwise the repo's name
-revision = 8                 # raise it to offer a new print
+revision = 8                 # raise it once this one has been printed
 kind = "test"                # or "final"
 material = "PLA"             # what it's meant to be printed in
 notes = "What changed, and what to try."
@@ -89,6 +89,9 @@ pauses = [{ at = 7.2, note = "Drop an M5 nut into the round pocket" }]      # op
 layer that covers its pocket. Everything on the plate waits, and the print goes on when Resume is pressed on the printer.
 
 A part is always one: how many copies to print is chosen on the page, each time.
+
+The number only goes up after the previous revision has been printed. Until then, change the parts and leave the number as it is: the page
+offers the new shapes. A number that was raised too early can be put back, as long as nothing above it was sent to the printer.
 
 List every part, also the unchanged ones. `since` tells 3D Studio what was printed before it knew the project; after that it goes by the
 shapes themselves. Run `3dstudio check` in the repo before committing.

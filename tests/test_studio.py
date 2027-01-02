@@ -89,6 +89,38 @@ def printing(http, rev=None):
     return got.json, cmd
 
 
+def test_unprinted_revision_numbers_can_be_used_again(http, tmp_path):
+    repo = Repo(tmp_path / "proj")
+    states = lambda: [(r["revision"], r["state"]) for r in db.rows("select * from revisions order by revision")]
+    error = lambda: db.row("select error from projects")["error"]
+    repo.push(1, {"a": (box(20, 20, 5), 1)})
+    http.post("/api/projects", json={"url": f"file://{repo.path}"})
+    for rev in (2, 3):
+        repo.push(rev, {"a": (box(20, 20, 5 + rev), rev)})
+        projects.check(1)
+    sp = http.post("/api/spools", json={"name": "brown", "preset": "Generic PLA", "color": "#7a4a2b", "left": 500, "slot": "0"}).json["id"]
+    r = db.row("select id from revisions where state='new'")
+    assert http.post(f"/api/revisions/{r['id']}/slice", json={"parts": {"a": 1}, "spool": sp}).status_code == 200      # only a plan
+    repo.push(1, {"a": (box(20, 20, 9), 1), "b": (box(5, 5, 5), 1)})     # nothing was printed: back to 1, with the new shapes
+    projects.check(1)
+    assert states() == [(1, "new")] and latest() == {"a": True, "b": True} and error() is None
+    assert not db.rows("select * from jobs") and not list(db.JOBS.glob("*.3mf"))
+    printing(http)
+    web.printer.report({"gcode_state": "FAILED"})
+    repo.push(2, {"a": (box(20, 20, 8), 2)})
+    projects.check(1)
+    repo.push(1, {"a": (box(20, 20, 9), 1), "b": (box(5, 5, 5), 1)})     # 1 failed and 2 was never printed: 1 is offered again
+    projects.check(1)
+    assert states() == [(1, "new")] and error() is None
+    repo.push(2, {"a": (box(20, 20, 8), 2)})
+    projects.check(1)
+    printing(http)
+    web.printer.report({"gcode_state": "FINISH"})
+    repo.push(1, {"a": (box(20, 20, 7), 1)})                             # 2 was printed: that can't be undone
+    projects.check(1)
+    assert states() == [(1, "replaced"), (2, "printed")] and "went back from 2 to 1" in error()
+
+
 def test_shape_id():
     assert projects.shape_id(box(1, 2, 3)) == projects.shape_id(box(1, 2, 3, -1)) != projects.shape_id(box(1, 2, 4))
 
