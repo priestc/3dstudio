@@ -11,3 +11,4 @@ See `README.md` for what it does and the `3d_prints/*/print.toml` format.
 - Never swallow errors: whatever goes wrong with a project, a slice or a print is shown on the page.
 - All 3D prints belong in this repo, also those for other projects (takeloom, smart-home): models in `designs/`, prints to offer in `3d_prints/`, with `project` set to what they're for. Pushing a raised `revision` offers it on the page.
 - Raise `revision` only after the previous one has been printed (see `state` in `http://3dstudio.lan/api/state`). A change to something not printed yet keeps its number, and its parts' `since`.
+- Parts that look alike get a name engraved in them, such as BAR and STEM, where it stays readable once assembled. If a part can't take text, the print's `notes` say how to tell it apart.
